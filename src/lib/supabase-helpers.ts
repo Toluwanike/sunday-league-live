@@ -107,6 +107,110 @@ export async function fetchCompetition(id: string): Promise<CompetitionWithWinne
   return data as CompetitionWithWinners;
 }
 
+// Ends the currently active competition by marking it "completed".
+// Optionally records the league and/or cup winner at the same time.
+export async function endCompetition(
+  id: string,
+  winners?: { leagueWinnerId?: string; cupWinnerId?: string }
+) {
+  const { data, error } = await supabase
+    .from("competitions")
+    .update({
+      status: "completed",
+      league_winner_id: winners?.leagueWinnerId ?? null,
+      cup_winner_id: winners?.cupWinnerId ?? null,
+    })
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) throw error;
+  return data as Competition;
+}
+
+// Creates a brand new competition and marks it "active".
+export async function createCompetition(name: string) {
+  const { data, error } = await supabase
+    .from("competitions")
+    .insert({ name, status: "active" })
+    .select()
+    .single();
+  if (error) throw error;
+  return data as Competition;
+}
+
+// Copies all teams and players from one competition into another.
+// Teams and players are re-inserted as NEW rows under the new competition_id
+// (since every team/player row belongs to exactly one competition).
+async function copyTeamsAndPlayers(fromCompetitionId: string, toCompetitionId: string) {
+  // Step 1: fetch old teams
+  const { data: oldTeams, error: teamsError } = await supabase
+    .from("teams")
+    .select("*")
+    .eq("competition_id", fromCompetitionId);
+  if (teamsError) throw teamsError;
+  if (!oldTeams || oldTeams.length === 0) return;
+
+  // Step 2: insert new teams with the same names under the new competition
+  const { data: newTeams, error: insertTeamsError } = await supabase
+    .from("teams")
+    .insert(oldTeams.map((t) => ({ name: t.name, competition_id: toCompetitionId })))
+    .select();
+  if (insertTeamsError) throw insertTeamsError;
+
+  // Map old team id -> new team id (matched by name, since names carry over)
+  const teamIdMap = new Map<string, string>();
+  oldTeams.forEach((oldTeam) => {
+    const match = newTeams?.find((nt) => nt.name === oldTeam.name);
+    if (match) teamIdMap.set(oldTeam.id, match.id);
+  });
+
+  // Step 3: fetch old players
+  const { data: oldPlayers, error: playersError } = await supabase
+    .from("players")
+    .select("*")
+    .eq("competition_id", fromCompetitionId);
+  if (playersError) throw playersError;
+  if (!oldPlayers || oldPlayers.length === 0) return;
+
+  // Step 4: insert new players, pointing to the NEW team ids
+  const newPlayers = oldPlayers
+    .map((p) => {
+      const newTeamId = teamIdMap.get(p.team_id);
+      if (!newTeamId) return null; // skip if team wasn't carried over correctly
+      return {
+        name: p.name,
+        team_id: newTeamId,
+        jersey_number: p.jersey_number,
+        position: p.position,
+        competition_id: toCompetitionId,
+      };
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
+
+  if (newPlayers.length > 0) {
+    const { error: insertPlayersError } = await supabase.from("players").insert(newPlayers);
+    if (insertPlayersError) throw insertPlayersError;
+  }
+}
+
+// Ends the current active competition and starts a new one, carrying over
+// the same teams and players (as fresh rows scoped to the new competition).
+// This is the function the admin "Start New Competition" button should call.
+export async function startNewCompetition(
+  name: string,
+  currentCompetitionId?: string,
+  winners?: { leagueWinnerId?: string; cupWinnerId?: string }
+) {
+  if (currentCompetitionId) {
+    await endCompetition(currentCompetitionId, winners);
+  }
+  const newCompetition = await createCompetition(name);
+  if (currentCompetitionId) {
+    await copyTeamsAndPlayers(currentCompetitionId, newCompetition.id);
+  }
+  return newCompetition;
+}
+
 // ─── Team Helpers ─────────────────────────────────────────────────────────────
 
 // Fetches all teams for a specific competition
