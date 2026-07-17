@@ -1,11 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchTeams, fetchPlayers } from "@/lib/supabase-helpers";
+import { fetchTeams, fetchPlayers, fetchActiveCompetition } from "@/lib/supabase-helpers";
 import { Card } from "@/components/ui/card";
 import { Shield } from "lucide-react";
 
 export default function TeamsPage() {
-  const { data: teams } = useQuery({ queryKey: ["teams"], queryFn: fetchTeams });
-  const { data: players } = useQuery({ queryKey: ["players"], queryFn: () => fetchPlayers() });
+  // Get the active competition first — teams and players must be scoped to it
+  const { data: competition } = useQuery({
+    queryKey: ["active-competition"],
+    queryFn: fetchActiveCompetition,
+  });
+
+  const competitionId = competition?.id;
+
+  const { data: teams } = useQuery({
+    queryKey: ["teams", competitionId],
+    queryFn: () => fetchTeams(competitionId),
+    enabled: !!competitionId,
+  });
+
+  const { data: players } = useQuery({
+    queryKey: ["players", competitionId],
+    queryFn: () => fetchPlayers(undefined, competitionId),
+    enabled: !!competitionId,
+  });
 
   return (
     <div className="space-y-6">
