@@ -113,9 +113,9 @@ export async function fetchCompetition(id: string): Promise<CompetitionWithWinne
 // Pass competitionId to scope to one edition
 // Without it, returns all teams across all editions (admin use only)
 export async function fetchTeams(competitionId?: string) {
-  let query = supabase.from("teams").select("*").order("name");
-  if (competitionId) query = query.eq("competition_id", competitionId);
-  const { data, error } = await query;
+  const { data, error } = competitionId
+    ? await supabase.from("teams").select("*").eq("competition_id", competitionId).order("name")
+    : await supabase.from("teams").select("*").order("name");
   if (error) throw error;
   return data;
 }
@@ -126,10 +126,14 @@ export async function fetchTeams(competitionId?: string) {
 // Can filter by teamId or competitionId
 // Used by stats page and admin panel
 export async function fetchPlayers(teamId?: string, competitionId?: string) {
-  let query = supabase.from("players").select("*, team:teams(*)");
-  if (teamId) query = query.eq("team_id", teamId);
-  if (competitionId) query = query.eq("competition_id", competitionId);
-  const { data, error } = await query.order("name");
+  const base = supabase.from("players").select("*, team:teams(*)");
+  const { data, error } = teamId && competitionId
+    ? await base.eq("team_id", teamId).eq("competition_id", competitionId).order("name")
+    : teamId
+    ? await base.eq("team_id", teamId).order("name")
+    : competitionId
+    ? await base.eq("competition_id", competitionId).order("name")
+    : await base.order("name");
   if (error) throw error;
   return data;
 }
@@ -141,17 +145,20 @@ export async function fetchPlayers(teamId?: string, competitionId?: string) {
 // from different editions never bleed into each other
 // Optionally also filter by match status
 export async function fetchMatches(competitionId?: string, status?: MatchStatus) {
-  let query = supabase
+  const base = supabase
     .from("matches")
     .select(`
       *,
       home_team:teams!matches_home_team_id_fkey(*),
       away_team:teams!matches_away_team_id_fkey(*)
     `);
-  // Filter by competition so only this edition's matches are returned
-  if (competitionId) query = query.eq("competition_id", competitionId);
-  if (status) query = query.eq("status", status);
-  const { data, error } = await query.order("match_date", { ascending: true });
+  const { data, error } = competitionId && status
+    ? await base.eq("competition_id", competitionId).eq("status", status).order("match_date", { ascending: true })
+    : competitionId
+    ? await base.eq("competition_id", competitionId).order("match_date", { ascending: true })
+    : status
+    ? await base.eq("status", status).order("match_date", { ascending: true })
+    : await base.order("match_date", { ascending: true });
   if (error) throw error;
   return data as MatchWithTeams[];
 }
@@ -198,9 +205,9 @@ export async function fetchAllMatchEvents(competitionId?: string) {
   // First get all match IDs for this competition
   // then fetch events for those matches
   // This is necessary because match_events doesn't have competition_id directly
-  let matchQuery = supabase.from("matches").select("id");
-  if (competitionId) matchQuery = matchQuery.eq("competition_id", competitionId);
-  const { data: matchIds, error: matchError } = await matchQuery;
+  const { data: matchIds, error: matchError } = competitionId
+    ? await supabase.from("matches").select("id").eq("competition_id", competitionId)
+    : await supabase.from("matches").select("id");
   if (matchError) throw matchError;
 
   const ids = matchIds?.map((m) => m.id) ?? [];
@@ -242,9 +249,9 @@ export async function fetchMatchLineups(matchId: string) {
 // No matchId needed — this gets events for ALL matches in a competition
 export async function fetchAllEvents(competitionId?: string) {
   // Step 1: get all match IDs for this competition
-  let matchQuery = supabase.from("matches").select("id");
-  if (competitionId) matchQuery = matchQuery.eq("competition_id", competitionId);
-  const { data: matchIds, error: matchError } = await matchQuery;
+  const { data: matchIds, error: matchError } = competitionId
+    ? await supabase.from("matches").select("id").eq("competition_id", competitionId)
+    : await supabase.from("matches").select("id");
   if (matchError) throw matchError;
 
   const ids = matchIds?.map((m) => m.id) ?? [];

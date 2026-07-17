@@ -1,18 +1,19 @@
-// AdminPage.tsx
-// Admin panel for managing the Talksport League
-// Protected by Supabase auth — shows a login form if not authenticated
-// All data is scoped to the active competition
-
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchTeams, fetchPlayers, fetchMatches, fetchActiveCompetition } from "@/lib/supabase-helpers";
+import {
+  fetchTeams,
+  fetchPlayers,
+  fetchMatches,
+  fetchActiveCompetition,
+  fetchAllCompetitions,
+} from "@/lib/supabase-helpers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Plus, Play, Pause, Square, CircleDot, Shield, Users, Trophy } from "lucide-react";
-import type { MatchStatus, EventType } from "@/lib/supabase-helpers";
+import { Plus, Play, Pause, Square, CircleDot, Shield, Users, Trophy, Pencil, Trash2, Check, X } from "lucide-react";
+import type { MatchStatus, EventType, PlayerWithTeam } from "@/lib/supabase-helpers";
 import MatchStatusBadge from "@/components/MatchStatusBadge";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -75,9 +76,43 @@ export default function AdminPage() {
   const queryClient = useQueryClient();
 
   // ── Auth state ─────────────────────────────────────────────────────────
-  // isChecking prevents flash of login form before session loads
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isChecking, setIsChecking] = useState(true);
+
+  // ── New competition state ────────────────────────────────────────────────
+  const [newCompName, setNewCompName] = useState("");
+  const [newCompFormat, setNewCompFormat] = useState("5-a-side");
+
+  // ── Competition edit state ───────────────────────────────────────────────
+  // Which competition row is currently being edited inline, and its draft values
+  const [editingCompId, setEditingCompId] = useState<string | null>(null);
+  const [editCompName, setEditCompName] = useState("");
+  const [editCompFormat, setEditCompFormat] = useState("5-a-side");
+  const [deletingCompId, setDeletingCompId] = useState<string | null>(null);
+
+  // ── Team management state ────────────────────────────────────────────────
+  const [newTeamName, setNewTeamName] = useState("");
+
+  // ── Player management state ──────────────────────────────────────────────
+  const [newPlayerName, setNewPlayerName] = useState("");
+  const [newPlayerTeam, setNewPlayerTeam] = useState("");
+  const [newPlayerNumber, setNewPlayerNumber] = useState("");
+  const [newPlayerPosition, setNewPlayerPosition] = useState("");
+
+  // ── Match management state ───────────────────────────────────────────────
+  const [homeTeam, setHomeTeam] = useState("");
+  const [awayTeam, setAwayTeam] = useState("");
+  const [matchDate, setMatchDate] = useState("");
+  const [matchType, setMatchType] = useState("league");
+  const [matchRound, setMatchRound] = useState("");
+  const [matchLeg, setMatchLeg] = useState("");
+
+  // ── Event recording state ────────────────────────────────────────────────
+  const [eventMatch, setEventMatch] = useState("");
+  const [eventType, setEventType] = useState<EventType>("goal");
+  const [eventPlayer, setEventPlayer] = useState("");
+  const [eventAssist, setEventAssist] = useState("none");
+  const [eventMinute, setEventMinute] = useState("");
 
   useEffect(() => {
     // Check existing session on mount
@@ -103,6 +138,13 @@ export default function AdminPage() {
   });
 
   const competitionId = competition?.id;
+
+  // ── All competitions — used by the Manage Competitions CRUD section ────
+  const { data: allCompetitions } = useQuery({
+    queryKey: ["all-competitions"],
+    queryFn: fetchAllCompetitions,
+    enabled: isLoggedIn,
+  });
 
   // ── Data queries — only run when logged in and competition ID is ready ──
   const { data: teams } = useQuery({
@@ -137,8 +179,152 @@ export default function AdminPage() {
     return <LoginForm />;
   }
 
+  // ── Refresh everything that depends on the list of competitions ────────
+  const refreshCompetitions = () => {
+    queryClient.invalidateQueries({ queryKey: ["active-competition"] });
+    queryClient.invalidateQueries({ queryKey: ["all-competitions"] });
+    queryClient.invalidateQueries({ queryKey: ["teams"] });
+    queryClient.invalidateQueries({ queryKey: ["players"] });
+    queryClient.invalidateQueries({ queryKey: ["matches"] });
+  };
+
+  // ── Create ───────────────────────────────────────────────────────────
+  // Marks the current active competition as completed, then creates
+  // a new one and makes it active
+  const startNewCompetition = async () => {
+    if (!newCompName.trim()) {
+      toast.error("Enter a competition name");
+      return;
+    }
+
+    // Step 1: mark the current active competition as completed (if one exists)
+    if (competitionId) {
+      const { error: completeError } = await supabase
+        .from("competitions")
+        .update({ status: "completed" })
+        .eq("id", competitionId);
+      if (completeError) {
+        toast.error(completeError.message);
+        return;
+      }
+    }
+
+    // Step 2: create the new competition as active
+    const { error: insertError } = await supabase.from("competitions").insert({
+      name: newCompName.trim(),
+      format: newCompFormat,
+      status: "active",
+    });
+    if (insertError) {
+      toast.error(insertError.message);
+      return;
+    }
+
+    toast.success("New competition started!");
+    setNewCompName("");
+    refreshCompetitions();
+  };
+
+  // ── Update ───────────────────────────────────────────────────────────
+  const startEditingCompetition = (id: string, name: string, format: string) => {
+    setEditingCompId(id);
+    setEditCompName(name);
+    setEditCompFormat(format);
+  };
+
+  const cancelEditingCompetition = () => {
+    setEditingCompId(null);
+    setEditCompName("");
+    setEditCompFormat("5-a-side");
+  };
+
+  const saveCompetitionEdit = async () => {
+    if (!editingCompId || !editCompName.trim()) return;
+    const { error } = await supabase
+      .from("competitions")
+      .update({ name: editCompName.trim(), format: editCompFormat })
+      .eq("id", editingCompId);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Competition updated!");
+    cancelEditingCompetition();
+    refreshCompetitions();
+  };
+
+  // ── Delete ───────────────────────────────────────────────────────────
+  // Deletes a competition and everything scoped to it, in FK-safe order:
+  // match_events/match_lineups -> matches -> players -> teams -> competition
+  const deleteCompetition = async (id: string) => {
+    setDeletingCompId(id);
+    try {
+      // Get every match under this competition, since match_events and
+      // match_lineups reference matches, not competitions, directly
+      const { data: compMatches, error: matchesError } = await supabase
+        .from("matches")
+        .select("id")
+        .eq("competition_id", id);
+      if (matchesError) throw matchesError;
+
+      const matchIds = compMatches?.map((m) => m.id) ?? [];
+
+      if (matchIds.length > 0) {
+        const { error: eventsError } = await supabase
+          .from("match_events")
+          .delete()
+          .in("match_id", matchIds);
+        if (eventsError) throw eventsError;
+
+        const { error: lineupsError } = await supabase
+          .from("match_lineups")
+          .delete()
+          .in("match_id", matchIds);
+        if (lineupsError) throw lineupsError;
+
+        const { error: deleteMatchesError } = await supabase
+          .from("matches")
+          .delete()
+          .eq("competition_id", id);
+        if (deleteMatchesError) throw deleteMatchesError;
+      }
+
+      const { error: playersError } = await supabase
+        .from("players")
+        .delete()
+        .eq("competition_id", id);
+      if (playersError) throw playersError;
+
+      const { error: teamsError } = await supabase
+        .from("teams")
+        .delete()
+        .eq("competition_id", id);
+      if (teamsError) throw teamsError;
+
+      const { error: compError } = await supabase
+        .from("competitions")
+        .delete()
+        .eq("id", id);
+      if (compError) throw compError;
+
+      toast.success("Competition deleted");
+      refreshCompetitions();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to delete competition";
+      toast.error(message);
+    } finally {
+      setDeletingCompId(null);
+    }
+  };
+
+  const confirmDeleteCompetition = (id: string, name: string) => {
+    const confirmed = window.confirm(
+      `Delete "${name}" and all its teams, players, matches and events? This can't be undone.`
+    );
+    if (confirmed) deleteCompetition(id);
+  };
+
   // ── Team management ────────────────────────────────────────────────────
-  const [newTeamName, setNewTeamName] = useState("");
   const addTeam = async () => {
     if (!newTeamName.trim()) return;
     // Link the new team to the active competition
@@ -155,11 +341,6 @@ export default function AdminPage() {
   };
 
   // ── Player management ──────────────────────────────────────────────────
-  const [newPlayerName, setNewPlayerName] = useState("");
-  const [newPlayerTeam, setNewPlayerTeam] = useState("");
-  const [newPlayerNumber, setNewPlayerNumber] = useState("");
-  const [newPlayerPosition, setNewPlayerPosition] = useState("");
-
   const addPlayer = async () => {
     if (!newPlayerName.trim() || !newPlayerTeam) return;
     // Link the new player to the active competition
@@ -180,13 +361,6 @@ export default function AdminPage() {
   };
 
   // ── Match management ───────────────────────────────────────────────────
-  const [homeTeam, setHomeTeam] = useState("");
-  const [awayTeam, setAwayTeam] = useState("");
-  const [matchDate, setMatchDate] = useState("");
-  const [matchType, setMatchType] = useState("league");
-  const [matchRound, setMatchRound] = useState("");
-  const [matchLeg, setMatchLeg] = useState("");
-
   const createMatch = async () => {
     if (!homeTeam || !awayTeam || homeTeam === awayTeam) {
       toast.error("Select two different teams");
@@ -224,18 +398,12 @@ export default function AdminPage() {
   };
 
   // ── Event recording ────────────────────────────────────────────────────
-  const [eventMatch, setEventMatch] = useState("");
-  const [eventType, setEventType] = useState<EventType>("goal");
-  const [eventPlayer, setEventPlayer] = useState("");
-  const [eventAssist, setEventAssist] = useState("");
-  const [eventMinute, setEventMinute] = useState("");
-
   const selectedMatch = matches?.find((m) => m.id === eventMatch);
 
   // Only show players from the two teams in the selected match
   const matchPlayers =
     players?.filter(
-      (p: any) =>
+      (p: PlayerWithTeam) =>
         selectedMatch &&
         (p.team_id === selectedMatch.home_team_id ||
           p.team_id === selectedMatch.away_team_id)
@@ -250,7 +418,7 @@ export default function AdminPage() {
       match_id: eventMatch,
       event_type: eventType,
       player_id: eventPlayer,
-      assist_player_id: eventAssist || null,
+      assist_player_id: eventAssist && eventAssist !== "none" ? eventAssist : null,
       minute: parseInt(eventMinute),
     });
     if (error) {
@@ -260,10 +428,9 @@ export default function AdminPage() {
 
     // If a goal was recorded, increment the score for the correct team
     if (eventType === "goal" && selectedMatch) {
-      const scoringPlayer = players?.find((p: any) => p.id === eventPlayer);
+      const scoringPlayer = players?.find((p: PlayerWithTeam) => p.id === eventPlayer);
       if (scoringPlayer) {
-        const isHome =
-          (scoringPlayer as any).team_id === selectedMatch.home_team_id;
+        const isHome = scoringPlayer.team_id === selectedMatch.home_team_id;
         await supabase
           .from("matches")
           .update(
@@ -278,7 +445,7 @@ export default function AdminPage() {
     toast.success("Event recorded!");
     setEventMinute("");
     setEventPlayer("");
-    setEventAssist("");
+    setEventAssist("none");
     queryClient.invalidateQueries({ queryKey: ["matches", competitionId] });
     queryClient.invalidateQueries({ queryKey: ["match-events"] });
     queryClient.invalidateQueries({ queryKey: ["all-events", competitionId] });
@@ -302,6 +469,112 @@ export default function AdminPage() {
           </span>
         )}
       </div>
+
+      {/* ── Manage Competitions (CRUD) ────────────────────────────────── */}
+      <Card className="p-4 space-y-3">
+        <h2 className="font-semibold flex items-center gap-2">
+          <Trophy className="h-4 w-4 text-primary" /> Manage Competitions
+        </h2>
+
+        {/* List of all competitions with inline edit/delete */}
+        <div className="space-y-2">
+          {allCompetitions?.map((c) => (
+            <div
+              key={c.id}
+              className="p-2 rounded-lg bg-secondary/50 space-y-2"
+            >
+              {editingCompId === c.id ? (
+                // ── Edit mode ──
+                <div className="space-y-2">
+                  <Input
+                    value={editCompName}
+                    onChange={(e) => setEditCompName(e.target.value)}
+                    placeholder="Competition name"
+                  />
+                  <Select value={editCompFormat} onValueChange={setEditCompFormat}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Format" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5-a-side">5-a-side</SelectItem>
+                      <SelectItem value="8-a-side">8-a-side</SelectItem>
+                      <SelectItem value="11-a-side">11-a-side</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={saveCompetitionEdit} className="flex-1">
+                      <Check className="h-3 w-3 mr-1" /> Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={cancelEditingCompetition}
+                      className="flex-1"
+                    >
+                      <X className="h-3 w-3 mr-1" /> Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                // ── Display mode ──
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{c.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {c.format} · {c.status}
+                    </p>
+                  </div>
+                  <div className="flex gap-1 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => startEditingCompetition(c.id, c.name, c.format)}
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => confirmDeleteCompetition(c.id, c.name)}
+                      disabled={deletingCompId === c.id}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          {(!allCompetitions || allCompetitions.length === 0) && (
+            <p className="text-xs text-muted-foreground">No competitions yet.</p>
+          )}
+        </div>
+
+        {/* Create a new competition */}
+        <div className="pt-2 border-t space-y-2">
+          <p className="text-xs text-muted-foreground">
+            Starting a new competition marks the current active one as completed.
+          </p>
+          <Input
+            placeholder="Competition name (e.g. Season 2)"
+            value={newCompName}
+            onChange={(e) => setNewCompName(e.target.value)}
+          />
+          <Select value={newCompFormat} onValueChange={setNewCompFormat}>
+            <SelectTrigger>
+              <SelectValue placeholder="Format" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="5-a-side">5-a-side</SelectItem>
+              <SelectItem value="8-a-side">8-a-side</SelectItem>
+              <SelectItem value="11-a-side">11-a-side</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button onClick={startNewCompetition} className="w-full">
+            <Plus className="h-4 w-4 mr-1" /> Start New Competition
+          </Button>
+        </div>
+      </Card>
 
       {/* ── Add Team ───────────────────────────────────────────────────── */}
       <Card className="p-4 space-y-3">
@@ -548,7 +821,7 @@ export default function AdminPage() {
             <SelectValue placeholder="Player" />
           </SelectTrigger>
           <SelectContent>
-            {matchPlayers.map((p: any) => (
+            {matchPlayers.map((p: PlayerWithTeam) => (
               <SelectItem key={p.id} value={p.id}>
                 {p.name} ({p.team?.name})
               </SelectItem>
@@ -563,8 +836,8 @@ export default function AdminPage() {
               <SelectValue placeholder="Assist (optional)" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">None</SelectItem>
-              {matchPlayers.map((p: any) => (
+              <SelectItem value="none">None</SelectItem>
+              {matchPlayers.map((p: PlayerWithTeam) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.name}
                 </SelectItem>
