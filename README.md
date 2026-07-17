@@ -2,7 +2,7 @@
 
 A live match tracker and admin panel for the Talksport Sunday League — manage competitions, teams, players, and matches, and record live match events (goals, cards, substitutions) in real time.
 
-**Live site:** https://talksport-league.netlify.app
+**Live site:** https://talksport-league.vercel.app/
 
 ## Features
 
@@ -21,7 +21,7 @@ A live match tracker and admin panel for the Talksport Sunday League — manage 
 - **UI:** shadcn/ui (Radix primitives), Tailwind CSS, lucide-react icons
 - **Data & state:** TanStack Query (React Query)
 - **Backend:** Supabase (Postgres, Auth, Row Level Security)
-- **Hosting:** Netlify
+- 
 
 ## Getting Started
 
