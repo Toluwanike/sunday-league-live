@@ -84,7 +84,6 @@ export default function AdminPage() {
   const [newCompFormat, setNewCompFormat] = useState("5-a-side");
 
   // ── Competition edit state ───────────────────────────────────────────────
-  // Which competition row is currently being edited inline, and its draft values
   const [editingCompId, setEditingCompId] = useState<string | null>(null);
   const [editCompName, setEditCompName] = useState("");
   const [editCompFormat, setEditCompFormat] = useState("5-a-side");
@@ -98,6 +97,13 @@ export default function AdminPage() {
   const [newPlayerTeam, setNewPlayerTeam] = useState("");
   const [newPlayerNumber, setNewPlayerNumber] = useState("");
   const [newPlayerPosition, setNewPlayerPosition] = useState("");
+
+  // ── Player edit state ────────────────────────────────────────────────────
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [editPlayerName, setEditPlayerName] = useState("");
+  const [editPlayerTeam, setEditPlayerTeam] = useState("");
+  const [editPlayerNumber, setEditPlayerNumber] = useState("");
+  const [deletingPlayerId, setDeletingPlayerId] = useState<string | null>(null);
 
   // ── Match management state ───────────────────────────────────────────────
   const [homeTeam, setHomeTeam] = useState("");
@@ -357,6 +363,58 @@ export default function AdminPage() {
       setNewPlayerNumber("");
       setNewPlayerPosition("");
       queryClient.invalidateQueries({ queryKey: ["players", competitionId] });
+    }
+  };
+
+  // ── Edit an existing player ─────────────────────────────────────────────
+  const startEditingPlayer = (p: PlayerWithTeam) => {
+    setEditingPlayerId(p.id);
+    setEditPlayerName(p.name);
+    setEditPlayerTeam(p.team_id ?? "");
+    setEditPlayerNumber(p.jersey_number ? String(p.jersey_number) : "");
+  };
+
+  const cancelEditingPlayer = () => {
+    setEditingPlayerId(null);
+    setEditPlayerName("");
+    setEditPlayerTeam("");
+    setEditPlayerNumber("");
+  };
+
+  const savePlayerEdit = async () => {
+    if (!editingPlayerId || !editPlayerName.trim() || !editPlayerTeam) return;
+    const { error } = await supabase
+      .from("players")
+      .update({
+        name: editPlayerName.trim(),
+        team_id: editPlayerTeam,
+        jersey_number: editPlayerNumber ? parseInt(editPlayerNumber) : null,
+      })
+      .eq("id", editingPlayerId);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Player updated!");
+    cancelEditingPlayer();
+    queryClient.invalidateQueries({ queryKey: ["players", competitionId] });
+  };
+
+  // ── Remove a player who's no longer around ──────────────────────────────
+  const deletePlayer = async (id: string) => {
+    setDeletingPlayerId(id);
+    const { error } = await supabase.from("players").delete().eq("id", id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success("Player removed");
+      queryClient.invalidateQueries({ queryKey: ["players", competitionId] });
+    }
+    setDeletingPlayerId(null);
+  };
+
+  const confirmDeletePlayer = (id: string, name: string) => {
+    if (window.confirm(`Remove ${name}? This can't be undone.`)) {
+      deletePlayer(id);
     }
   };
 
@@ -633,6 +691,87 @@ export default function AdminPage() {
           <Plus className="h-4 w-4 mr-1" /> Add Player
         </Button>
       </Card>
+
+      {/* ── Manage Players ────────────────────────────────────────────── */}
+      {players && players.length > 0 && (
+        <Card className="p-4 space-y-3">
+          <h2 className="font-semibold flex items-center gap-2">
+            <Users className="h-4 w-4 text-primary" /> Manage Players
+          </h2>
+          <div className="space-y-2">
+            {players.map((p: PlayerWithTeam) => (
+              <div key={p.id} className="p-2 rounded-lg bg-secondary/50 space-y-2">
+                {editingPlayerId === p.id ? (
+                  // ── Edit mode ──
+                  <div className="space-y-2">
+                    <Input
+                      value={editPlayerName}
+                      onChange={(e) => setEditPlayerName(e.target.value)}
+                      placeholder="Player name"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <Select value={editPlayerTeam} onValueChange={setEditPlayerTeam}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Team" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {teams?.map((t) => (
+                            <SelectItem key={t.id} value={t.id}>
+                              {t.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Input
+                        type="number"
+                        placeholder="Jersey #"
+                        value={editPlayerNumber}
+                        onChange={(e) => setEditPlayerNumber(e.target.value)}
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={savePlayerEdit} className="flex-1">
+                        <Check className="h-3 w-3 mr-1" /> Save
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={cancelEditingPlayer}
+                        className="flex-1"
+                      >
+                        <X className="h-3 w-3 mr-1" /> Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  // ── Display mode ──
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">
+                        {p.name} {p.jersey_number ? `#${p.jersey_number}` : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{p.team?.name}</p>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <Button size="sm" variant="outline" onClick={() => startEditingPlayer(p)}>
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => confirmDeletePlayer(p.id, p.name)}
+                        disabled={deletingPlayerId === p.id}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* ── Create Match ───────────────────────────────────────────────── */}
       <Card className="p-4 space-y-3">
