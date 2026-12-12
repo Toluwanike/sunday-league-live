@@ -4,7 +4,6 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
 // ─── Row Types ────────────────────────────────────────────────────────────────
-// These map directly to each table's row shape in the database
 export type Competition = Database["public"]["Tables"]["competitions"]["Row"];
 export type Team = Database["public"]["Tables"]["teams"]["Row"];
 export type Player = Database["public"]["Tables"]["players"]["Row"];
@@ -20,32 +19,30 @@ export type EventType = Database["public"]["Enums"]["event_type"];
 
 // Competition with both winner team objects joined in
 export type CompetitionWithWinners = Competition & {
-  league_winner: Team | null; // null if league phase not completed yet
-  cup_winner: Team | null;    // null if cup not completed yet
+  league_winner: Team | null;
+  cup_winner: Team | null;
 };
 
-// Match row with both team objects joined
+// Match row with both team objects joined (nullable if a team was deleted)
 export type MatchWithTeams = Match & {
-  home_team: Team;
-  away_team: Team;
+  home_team: Team | null;
+  away_team: Team | null;
 };
 
-// Match event with scorer and optional assist player joined
+// Match event with scorer and optional assist player joined (nullable if deleted)
 export type MatchEventWithPlayer = MatchEvent & {
-  player: Player;
-  assist_player: Player | null; // null if no assist was recorded
+  player: Player | null;
+  assist_player: Player | null;
 };
 
 // Player with their team joined
 export type PlayerWithTeam = Player & {
-  team: Team;
+  team: Team | null;
 };
 
 // ─── Competition Helpers ──────────────────────────────────────────────────────
 
-// Fetches the single active competition
-// This is what the dashboard, standings, matches and cup pages use by default
-// There should only ever be one active competition at a time
+// Fetches the latest active competition safely (won't throw if >1 row is active)
 export async function fetchActiveCompetition(): Promise<CompetitionWithWinners | null> {
   const { data, error } = await supabase
     .from("competitions")
@@ -55,13 +52,14 @@ export async function fetchActiveCompetition(): Promise<CompetitionWithWinners |
       cup_winner:teams!competitions_cup_winner_id_fkey(*)
     `)
     .eq("status", "active")
-    .maybeSingle(); // maybeSingle returns null instead of throwing if no row found
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   if (error) throw error;
   return data as CompetitionWithWinners | null;
 }
 
 // Fetches all competitions ordered by most recent first
-// Used by the History page to list all past and active editions
 export async function fetchAllCompetitions(): Promise<CompetitionWithWinners[]> {
   const { data, error } = await supabase
     .from("competitions")
@@ -72,11 +70,10 @@ export async function fetchAllCompetitions(): Promise<CompetitionWithWinners[]> 
     `)
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return data as CompetitionWithWinners[];
+  return (data ?? []) as CompetitionWithWinners[];
 }
 
 // Fetches all completed competitions only
-// Used by the History page to show past editions
 export async function fetchCompletedCompetitions(): Promise<CompetitionWithWinners[]> {
   const { data, error } = await supabase
     .from("competitions")
@@ -88,11 +85,10 @@ export async function fetchCompletedCompetitions(): Promise<CompetitionWithWinne
     .eq("status", "completed")
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return data as CompetitionWithWinners[];
+  return (data ?? []) as CompetitionWithWinners[];
 }
 
 // Fetches a single competition by ID with winners joined
-// Used by the History detail page when viewing a specific past edition
 export async function fetchCompetition(id: string): Promise<CompetitionWithWinners | null> {
   const { data, error } = await supabase
     .from("competitions")
@@ -102,9 +98,9 @@ export async function fetchCompetition(id: string): Promise<CompetitionWithWinne
       cup_winner:teams!competitions_cup_winner_id_fkey(*)
     `)
     .eq("id", id)
-    .single();
+    .maybeSingle();
   if (error) throw error;
-  return data as CompetitionWithWinners;
+  return data as CompetitionWithWinners | null;
 }
 
 // Ends the currently active competition by marking it "completed".
@@ -138,64 +134,8 @@ export async function createCompetition(name: string) {
   return data as Competition;
 }
 
-// Copies all teams and players from one competition into another.
-// Teams and players are re-inserted as NEW rows under the new competition_id
-// (since every team/player row belongs to exactly one competition).
-async function copyTeamsAndPlayers(fromCompetitionId: string, toCompetitionId: string) {
-  // Step 1: fetch old teams
-  const { data: oldTeams, error: teamsError } = await supabase
-    .from("teams")
-    .select("*")
-    .eq("competition_id", fromCompetitionId);
-  if (teamsError) throw teamsError;
-  if (!oldTeams || oldTeams.length === 0) return;
-
-  // Step 2: insert new teams with the same names under the new competition
-  const { data: newTeams, error: insertTeamsError } = await supabase
-    .from("teams")
-    .insert(oldTeams.map((t) => ({ name: t.name, competition_id: toCompetitionId })))
-    .select();
-  if (insertTeamsError) throw insertTeamsError;
-
-  // Map old team id -> new team id (matched by name, since names carry over)
-  const teamIdMap = new Map<string, string>();
-  oldTeams.forEach((oldTeam) => {
-    const match = newTeams?.find((nt) => nt.name === oldTeam.name);
-    if (match) teamIdMap.set(oldTeam.id, match.id);
-  });
-
-  // Step 3: fetch old players
-  const { data: oldPlayers, error: playersError } = await supabase
-    .from("players")
-    .select("*")
-    .eq("competition_id", fromCompetitionId);
-  if (playersError) throw playersError;
-  if (!oldPlayers || oldPlayers.length === 0) return;
-
-  // Step 4: insert new players, pointing to the NEW team ids
-  const newPlayers = oldPlayers
-    .map((p) => {
-      const newTeamId = teamIdMap.get(p.team_id);
-      if (!newTeamId) return null; // skip if team wasn't carried over correctly
-      return {
-        name: p.name,
-        team_id: newTeamId,
-        jersey_number: p.jersey_number,
-        position: p.position,
-        competition_id: toCompetitionId,
-      };
-    })
-    .filter((p): p is NonNullable<typeof p> => p !== null);
-
-  if (newPlayers.length > 0) {
-    const { error: insertPlayersError } = await supabase.from("players").insert(newPlayers);
-    if (insertPlayersError) throw insertPlayersError;
-  }
-}
-
 // Ends the current active competition and starts a new one, carrying over
-// the same teams and players (as fresh rows scoped to the new competition).
-// This is the function the admin "Start New Competition" button should call.
+// teams and players in a single atomic RPC round-trip.
 export async function startNewCompetition(
   name: string,
   currentCompetitionId?: string,
@@ -206,69 +146,72 @@ export async function startNewCompetition(
   }
   const newCompetition = await createCompetition(name);
   if (currentCompetitionId) {
-    await copyTeamsAndPlayers(currentCompetitionId, newCompetition.id);
+    const { error } = await (
+      supabase as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>
+        ) => Promise<{ error: { message: string } | null }>;
+      }
+    ).rpc("copy_competition_roster", {
+      p_source_comp_id: currentCompetitionId,
+      p_target_comp_id: newCompetition.id,
+    });
+    if (error) throw error;
   }
   return newCompetition;
 }
 
 // ─── Team Helpers ─────────────────────────────────────────────────────────────
 
-// Fetches all teams for a specific competition
-// Pass competitionId to scope to one edition
-// Without it, returns all teams across all editions (admin use only)
 export async function fetchTeams(competitionId?: string) {
-  const { data, error } = competitionId
-    ? await supabase.from("teams").select("*").eq("competition_id", competitionId).order("name")
-    : await supabase.from("teams").select("*").order("name");
+  let query = supabase.from("teams").select("*").order("name");
+  if (competitionId) {
+    query = query.eq("competition_id", competitionId);
+  }
+  const { data, error } = await query;
   if (error) throw error;
-  return data;
+  return data ?? [];
 }
 
 // ─── Player Helpers ───────────────────────────────────────────────────────────
 
-// Fetches players with their team info joined
-// Can filter by teamId or competitionId
-// Used by stats page and admin panel
 export async function fetchPlayers(teamId?: string, competitionId?: string) {
-  const base = supabase.from("players").select("*, team:teams(*)");
-  const { data, error } = teamId && competitionId
-    ? await base.eq("team_id", teamId).eq("competition_id", competitionId).order("name")
-    : teamId
-    ? await base.eq("team_id", teamId).order("name")
-    : competitionId
-    ? await base.eq("competition_id", competitionId).order("name")
-    : await base.order("name");
+  let query = supabase.from("players").select("*, team:teams(*)").order("name");
+  if (teamId) {
+    query = query.eq("team_id", teamId);
+  }
+  if (competitionId) {
+    query = query.eq("competition_id", competitionId);
+  }
+  const { data, error } = await query;
   if (error) throw error;
-  return data;
+  return (data ?? []) as PlayerWithTeam[];
 }
 
 // ─── Match Helpers ────────────────────────────────────────────────────────────
 
-// Fetches all matches with both team objects joined
-// Always filter by competitionId so league and cup data
-// from different editions never bleed into each other
-// Optionally also filter by match status
 export async function fetchMatches(competitionId?: string, status?: MatchStatus) {
-  const base = supabase
+  let query = supabase
     .from("matches")
     .select(`
       *,
       home_team:teams!matches_home_team_id_fkey(*),
       away_team:teams!matches_away_team_id_fkey(*)
-    `);
-  const { data, error } = competitionId && status
-    ? await base.eq("competition_id", competitionId).eq("status", status).order("match_date", { ascending: true })
-    : competitionId
-    ? await base.eq("competition_id", competitionId).order("match_date", { ascending: true })
-    : status
-    ? await base.eq("status", status).order("match_date", { ascending: true })
-    : await base.order("match_date", { ascending: true });
+    `)
+    .order("match_date", { ascending: true });
+
+  if (competitionId) {
+    query = query.eq("competition_id", competitionId);
+  }
+  if (status) {
+    query = query.eq("status", status);
+  }
+  const { data, error } = await query;
   if (error) throw error;
-  return data as MatchWithTeams[];
+  return (data ?? []) as MatchWithTeams[];
 }
 
-// Fetches a single match by ID with both teams joined
-// Used by the match detail page
 export async function fetchMatch(id: string) {
   const { data, error } = await supabase
     .from("matches")
@@ -285,9 +228,6 @@ export async function fetchMatch(id: string) {
 
 // ─── Match Event Helpers ──────────────────────────────────────────────────────
 
-// Fetches all events for a specific match ordered by minute
-// Joins the scorer and optional assist player for each event
-// Used by the match detail page timeline
 export async function fetchMatchEvents(matchId: string) {
   const { data, error } = await supabase
     .from("match_events")
@@ -299,42 +239,37 @@ export async function fetchMatchEvents(matchId: string) {
     .eq("match_id", matchId)
     .order("minute", { ascending: true });
   if (error) throw error;
-  return data as MatchEventWithPlayer[];
+  return (data ?? []) as MatchEventWithPlayer[];
 }
 
-// Fetches ALL events across all matches for a competition
-// Used by the dashboard stats (top scorer, total goals)
-// and the stats page player table
+// Fetches all events for a competition in ONE round-trip using an inner join on matches
 export async function fetchAllMatchEvents(competitionId?: string) {
-  // First get all match IDs for this competition
-  // then fetch events for those matches
-  // This is necessary because match_events doesn't have competition_id directly
-  const { data: matchIds, error: matchError } = competitionId
-    ? await supabase.from("matches").select("id").eq("competition_id", competitionId)
-    : await supabase.from("matches").select("id");
-  if (matchError) throw matchError;
-
-  const ids = matchIds?.map((m) => m.id) ?? [];
-  if (ids.length === 0) return [];
-
-  const { data, error } = await supabase
+  let query = supabase
     .from("match_events")
     .select(`
       *,
       player:players!match_events_player_id_fkey(*),
-      assist_player:players!match_events_assist_player_id_fkey(*)
+      assist_player:players!match_events_assist_player_id_fkey(*),
+      match:matches!inner(competition_id)
     `)
-    .in("match_id", ids) // only events from this competition's matches
     .order("minute", { ascending: true });
+
+  if (competitionId) {
+    query = query.eq("match.competition_id", competitionId);
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
-  return data as MatchEventWithPlayer[];
+  return (data ?? []) as MatchEventWithPlayer[];
+}
+
+// Alias kept for backwards compatibility with Dashboard/Stats imports
+export async function fetchAllEvents(competitionId?: string) {
+  return fetchAllMatchEvents(competitionId);
 }
 
 // ─── Lineup Helpers ───────────────────────────────────────────────────────────
 
-// Fetches the lineup for a specific match
-// Joins each entry with player and team info
-// Used by the match detail page lineups section
 export async function fetchMatchLineups(matchId: string) {
   const { data, error } = await supabase
     .from("match_lineups")
@@ -345,31 +280,5 @@ export async function fetchMatchLineups(matchId: string) {
     `)
     .eq("match_id", matchId);
   if (error) throw error;
-  return data;
-}
-
-
-// Fetches all events across all matches — used by dashboard stats
-// No matchId needed — this gets events for ALL matches in a competition
-export async function fetchAllEvents(competitionId?: string) {
-  // Step 1: get all match IDs for this competition
-  const { data: matchIds, error: matchError } = competitionId
-    ? await supabase.from("matches").select("id").eq("competition_id", competitionId)
-    : await supabase.from("matches").select("id");
-  if (matchError) throw matchError;
-
-  const ids = matchIds?.map((m) => m.id) ?? [];
-  if (ids.length === 0) return [];
-
-  // Step 2: get all events for those matches with player info joined
-  const { data, error } = await supabase
-    .from("match_events")
-    .select(`
-      *,
-      player:players!match_events_player_id_fkey(*),
-      assist_player:players!match_events_assist_player_id_fkey(*)
-    `)
-    .in("match_id", ids);
-  if (error) throw error;
-  return data as MatchEventWithPlayer[];
+  return data ?? [];
 }
