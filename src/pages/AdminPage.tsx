@@ -9,11 +9,35 @@ import {
 } from "@/lib/supabase-helpers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
-import { Plus, Play, Pause, Square, CircleDot, Shield, Users, Trophy, Pencil, Trash2, Check, X, Copy } from "lucide-react";
-import type { MatchStatus, EventType, PlayerWithTeam } from "@/lib/supabase-helpers";
+import {
+  Plus,
+  Play,
+  Pause,
+  Square,
+  CircleDot,
+  Shield,
+  Users,
+  Trophy,
+  Pencil,
+  Trash2,
+  Check,
+  X,
+  Copy,
+  LogOut,
+} from "lucide-react";
+import type {
+  MatchStatus,
+  EventType,
+  PlayerWithTeam,
+} from "@/lib/supabase-helpers";
 import MatchStatusBadge from "@/components/MatchStatusBadge";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -36,7 +60,7 @@ const callRpc = <T = unknown>(fn: string, args: Record<string, unknown>) =>
     }
   ).rpc(fn, args);
 
-// ── Login form ─────────────────────────────────────────────────────────────
+// ── Admin Login Form ───────────────────────────────────────────────────────
 function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,37 +81,77 @@ function LoginForm() {
 
   return (
     <div className="flex items-center justify-center min-h-[60vh]">
-      <Card className="w-full max-w-sm p-6 space-y-4">
-        <div className="text-center">
-          <Trophy className="h-8 w-8 text-primary mx-auto mb-2" />
-          <h1 className="text-xl font-bold">Admin Login</h1>
-          <p className="text-sm text-muted-foreground">Talksport League</p>
+      <div className="scoreboard-ticket rounded-lg w-full max-w-sm p-6 space-y-5">
+        <div className="text-center space-y-1">
+          <div className="w-10 h-10 rounded-md bg-primary text-primary-foreground flex items-center justify-center mx-auto mb-2">
+            <Trophy className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-2xl font-extrabold text-foreground">
+            Admin Sign In
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Talksport League matchday controls
+          </p>
         </div>
+
         <div className="space-y-3">
-          <Input
-            placeholder="Email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <Input
-            placeholder="Password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleLogin()}
-          />
-          {error && <p className="text-xs text-red-500">{error}</p>}
-          <Button onClick={handleLogin} className="w-full" disabled={loading}>
-            {loading ? "Logging in..." : "Login"}
+          <div>
+            <label
+              htmlFor="admin-email"
+              className="block text-xs font-semibold text-foreground mb-1"
+            >
+              Email
+            </label>
+            <Input
+              id="admin-email"
+              placeholder="admin@example.com"
+              type="email"
+              autoComplete="email"
+              className="min-h-[44px]"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="admin-password"
+              className="block text-xs font-semibold text-foreground mb-1"
+            >
+              Password
+            </label>
+            <Input
+              id="admin-password"
+              placeholder="Password"
+              type="password"
+              autoComplete="current-password"
+              className="min-h-[44px]"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleLogin()}
+            />
+          </div>
+
+          {error && (
+            <p role="alert" className="text-xs font-medium text-destructive">
+              {error}
+            </p>
+          )}
+
+          <Button
+            onClick={handleLogin}
+            className="w-full min-h-[44px] font-semibold"
+            disabled={loading}
+          >
+            {loading ? "Signing in..." : "Sign in"}
           </Button>
         </div>
-      </Card>
+      </div>
     </div>
   );
 }
 
-// ── Admin page ─────────────────────────────────────────────────────────────
+// ── Admin Page ─────────────────────────────────────────────────────────────
 export default function AdminPage() {
   const queryClient = useQueryClient();
 
@@ -110,8 +174,12 @@ export default function AdminPage() {
   const [editCompFormat, setEditCompFormat] = useState("5-a-side");
   const [deletingCompId, setDeletingCompId] = useState<string | null>(null);
 
-  // ── Team management state ────────────────────────────────────────────────
+  // ── Team management state (Add, Rename, Delete) ──────────────────────────
   const [newTeamName, setNewTeamName] = useState("");
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
+  const [editTeamName, setEditTeamName] = useState("");
+  const [isSavingTeam, setIsSavingTeam] = useState(false);
+  const [deletingTeamId, setDeletingTeamId] = useState<string | null>(null);
 
   // ── Player management state ──────────────────────────────────────────────
   const [newPlayerName, setNewPlayerName] = useState("");
@@ -264,8 +332,12 @@ export default function AdminPage() {
 
   if (isChecking) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <div
+        className="flex items-center justify-center h-64"
+        role="status"
+        aria-label="Checking admin session"
+      >
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
@@ -277,7 +349,7 @@ export default function AdminPage() {
   const handleLogout = async () => {
     await supabase.auth.signOut({ scope: "local" });
     setIsLoggedIn(false);
-    toast.success("Logged out");
+    toast.success("Signed out");
   };
 
   const refreshCompetitions = () => {
@@ -295,8 +367,9 @@ export default function AdminPage() {
 
     const matchToSync = targetMatchId ?? editingMatchId;
     if (matchToSync) {
-      queryClient.invalidateQueries({ queryKey: ["match-events-rectify", matchToSync] });
-      // Keep the open rectification score boxes synced when a goal event is added/edited/deleted
+      queryClient.invalidateQueries({
+        queryKey: ["match-events-rectify", matchToSync],
+      });
       if (matchToSync === editingMatchId) {
         const { data: freshMatch } = await supabase
           .from("matches")
@@ -335,7 +408,7 @@ export default function AdminPage() {
 
     const teamsCount = data?.teams_copied ?? 0;
     const playersCount = data?.players_copied ?? 0;
-    toast.success(`Imported ${teamsCount} teams and ${playersCount} players!`);
+    toast.success(`Imported ${teamsCount} clubs and ${playersCount} players`);
     setImportSourceCompId("");
     queryClient.invalidateQueries({ queryKey: ["teams", competitionId] });
     queryClient.invalidateQueries({ queryKey: ["players", competitionId] });
@@ -378,14 +451,18 @@ export default function AdminPage() {
       });
 
       if (copyError) {
-        toast.warning(`Competition started, but roster copy failed: ${copyError.message}`);
+        toast.warning(
+          `Competition started, but roster copy failed: ${copyError.message}`
+        );
       } else {
         toast.success(
-          `Competition started with ${copyStats?.teams_copied ?? 0} teams & ${copyStats?.players_copied ?? 0} players carried over!`
+          `Started with ${copyStats?.teams_copied ?? 0} clubs and ${
+            copyStats?.players_copied ?? 0
+          } players carried over`
         );
       }
     } else {
-      toast.success("New competition started!");
+      toast.success("New competition started");
     }
 
     setNewCompName("");
@@ -415,7 +492,7 @@ export default function AdminPage() {
       toast.error(error.message);
       return;
     }
-    toast.success("Competition updated!");
+    toast.success("Competition updated");
     cancelEditingCompetition();
     refreshCompetitions();
   };
@@ -443,23 +520,131 @@ export default function AdminPage() {
 
   const confirmDeleteCompetition = (id: string, name: string) => {
     const confirmed = window.confirm(
-      `Delete "${name}" and all its teams, players, matches and events? This can't be undone.`
+      `Delete "${name}" and all its clubs, players, matches and events? This cannot be undone.`
     );
     if (confirmed) deleteCompetition(id);
   };
 
-  // ── Team management ────────────────────────────────────────────────────
+  // ── Team management (Add, Rename & Delete) ─────────────────────────────
   const addTeam = async () => {
     if (!newTeamName.trim()) return;
+    if (!competitionId) {
+      toast.error("Start an active competition before adding clubs");
+      return;
+    }
     const { error } = await supabase.from("teams").insert({
       name: newTeamName.trim(),
       competition_id: competitionId,
     });
-    if (error) toast.error(error.message);
-    else {
-      toast.success("Team added!");
+    if (error) {
+      toast.error(error.message);
+    } else {
+      toast.success("Club added");
       setNewTeamName("");
       queryClient.invalidateQueries({ queryKey: ["teams", competitionId] });
+    }
+  };
+
+  const startEditingTeam = (id: string, name: string) => {
+    setEditingTeamId(id);
+    setEditTeamName(name);
+  };
+
+  const cancelEditingTeam = () => {
+    setEditingTeamId(null);
+    setEditTeamName("");
+  };
+
+  const saveTeamEdit = async () => {
+    if (!editingTeamId || !editTeamName.trim()) return;
+    setIsSavingTeam(true);
+    try {
+      const { data, error } = await supabase
+        .from("teams")
+        .update({ name: editTeamName.trim() })
+        .eq("id", editingTeamId)
+        .select("id, name");
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error(
+          "Club was not updated — verify you are signed in and RLS update policies are active."
+        );
+      }
+
+      toast.success("Club name updated");
+      cancelEditingTeam();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["teams", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["players", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["matches", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["active-competition"] }),
+        queryClient.invalidateQueries({ queryKey: ["all-competitions"] }),
+      ]);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Failed to update club name";
+      toast.error(message);
+    } finally {
+      setIsSavingTeam(false);
+    }
+  };
+
+  const deleteTeam = async (id: string) => {
+    setDeletingTeamId(id);
+    try {
+      // Unassign players first so historical events stay intact when team_id is nullable;
+      // if players.team_id is NOT NULL in the schema, continue directly to team deletion.
+      const { error: unassignError } = await supabase
+        .from("players")
+        .update({ team_id: null })
+        .eq("team_id", id);
+
+      if (
+        unassignError &&
+        !unassignError.message.toLowerCase().includes("null")
+      ) {
+        throw unassignError;
+      }
+
+      const { data, error } = await supabase
+        .from("teams")
+        .delete()
+        .eq("id", id)
+        .select("id");
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error(
+          "Club could not be deleted — check Supabase foreign key constraints or admin permissions."
+        );
+      }
+
+      toast.success("Club removed");
+      if (editingTeamId === id) cancelEditingTeam();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["teams", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["players", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["matches", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["active-competition"] }),
+        queryClient.invalidateQueries({ queryKey: ["all-competitions"] }),
+      ]);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Failed to remove club";
+      toast.error(message);
+    } finally {
+      setDeletingTeamId(null);
+    }
+  };
+
+  const confirmDeleteTeam = (id: string, name: string) => {
+    if (
+      window.confirm(
+        `Remove "${name}"? Players on this club will be unassigned and past match scores will remain.`
+      )
+    ) {
+      deleteTeam(id);
     }
   };
 
@@ -475,7 +660,7 @@ export default function AdminPage() {
     });
     if (error) toast.error(error.message);
     else {
-      toast.success("Player added!");
+      toast.success("Player added");
       setNewPlayerName("");
       setNewPlayerNumber("");
       setNewPlayerPosition("");
@@ -511,7 +696,7 @@ export default function AdminPage() {
       toast.error(error.message);
       return;
     }
-    toast.success("Player updated!");
+    toast.success("Player updated");
     cancelEditingPlayer();
     queryClient.invalidateQueries({ queryKey: ["players", competitionId] });
   };
@@ -528,7 +713,7 @@ export default function AdminPage() {
   };
 
   const confirmDeletePlayer = (id: string, name: string) => {
-    if (window.confirm(`Remove ${name}? This can't be undone.`)) {
+    if (window.confirm(`Remove ${name}? This cannot be undone.`)) {
       deletePlayer(id);
     }
   };
@@ -536,7 +721,7 @@ export default function AdminPage() {
   // ── Match creation & rectification ─────────────────────────────────────
   const createMatch = async () => {
     if (!homeTeam || !awayTeam || homeTeam === awayTeam) {
-      toast.error("Select two different teams");
+      toast.error("Select two different clubs");
       return;
     }
     const { error } = await supabase.from("matches").insert({
@@ -550,7 +735,7 @@ export default function AdminPage() {
     });
     if (error) toast.error(error.message);
     else {
-      toast.success("Match created!");
+      toast.success("Fixture created");
       setHomeTeam("");
       setAwayTeam("");
       setMatchDate("");
@@ -610,7 +795,7 @@ export default function AdminPage() {
       return;
     }
 
-    toast.success("Scoreline & status saved!");
+    toast.success("Scoreline and status saved");
     queryClient.invalidateQueries({ queryKey: ["matches", competitionId] });
   };
 
@@ -634,16 +819,16 @@ export default function AdminPage() {
       : "Unknown player";
   };
 
-  const formatEventBadge = (type: EventType) => {
+  const formatEventLabel = (type: EventType) => {
     switch (type) {
       case "goal":
-        return "⚽ Goal";
+        return "Goal";
       case "yellow_card":
-        return "🟨 Yellow Card";
+        return "Yellow card";
       case "red_card":
-        return "🟥 Red Card";
+        return "Red card";
       case "substitution":
-        return "🔄 Sub";
+        return "Substitution";
       default:
         return type;
     }
@@ -674,7 +859,7 @@ export default function AdminPage() {
       return;
     }
 
-    toast.success("Event added to match!");
+    toast.success("Event added to match");
     setRectifyEventMinute("");
     setRectifyEventPlayer("");
     setRectifyEventAssist("none");
@@ -719,7 +904,7 @@ export default function AdminPage() {
       return;
     }
 
-    toast.success("Event updated & score synced!");
+    toast.success("Event updated and score synced");
     cancelEditingEvent();
     await refreshMatchAndEvents(matchId);
   };
@@ -744,7 +929,7 @@ export default function AdminPage() {
       return;
     }
 
-    toast.success("Event deleted!");
+    toast.success("Event deleted");
     if (editingEventId === ev.id) cancelEditingEvent();
     await refreshMatchAndEvents(ev.match_id);
   };
@@ -775,7 +960,7 @@ export default function AdminPage() {
       return;
     }
 
-    toast.success("Event recorded!");
+    toast.success("Event recorded");
     setEventMinute("");
     setEventPlayer("");
     setEventAssist("none");
@@ -783,9 +968,7 @@ export default function AdminPage() {
   };
 
   const liveMatches =
-    matches?.filter(
-      (m) => m.status === "live" || m.status === "paused"
-    ) ?? [];
+    matches?.filter((m) => m.status === "live" || m.status === "paused") ?? [];
   const notStarted = matches?.filter((m) => m.status === "not_started") ?? [];
   const finishedMatches = matches?.filter((m) => m.status === "finished") ?? [];
   const previousCompetitions =
@@ -793,31 +976,47 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-8 max-w-2xl mx-auto">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Admin Panel</h1>
-        <div className="flex items-center gap-2">
-          {competition && (
-            <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded-full font-semibold">
-              {competition.name}
-            </span>
-          )}
-          <Button size="sm" variant="outline" onClick={handleLogout}>
-            Logout
-          </Button>
+      {/* ── Masthead ────────────────────────────────────────────────────── */}
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
+            Admin Controls
+          </h1>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            {competition
+              ? `Managing ${competition.name} (${competition.format})`
+              : "Manage seasons, clubs, rosters, fixtures and match events"}
+          </p>
         </div>
-      </div>
 
-      {/* ── Manage Competitions (CRUD) ────────────────────────────────── */}
-      <Card className="p-4 space-y-3">
-        <h2 className="font-semibold flex items-center gap-2">
-          <Trophy className="h-4 w-4 text-primary" /> Manage Competitions
-        </h2>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleLogout}
+          className="min-h-[44px] px-4 gap-2"
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
+          Sign out
+        </Button>
+      </header>
+
+      {/* ── Manage Competitions ─────────────────────────────────────────── */}
+      <section className="scoreboard-ticket rounded-lg p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <Trophy className="h-5 w-5 text-foreground" aria-hidden="true" />
+            Manage competitions
+          </h2>
+          <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+            {allCompetitions?.length ?? 0} total
+          </span>
+        </div>
 
         <div className="space-y-2">
           {allCompetitions?.map((c) => (
             <div
               key={c.id}
-              className="p-2 rounded-lg bg-secondary/50 space-y-2"
+              className="p-3 rounded-md bg-secondary/60 space-y-2"
             >
               {editingCompId === c.id ? (
                 <div className="space-y-2">
@@ -825,9 +1024,13 @@ export default function AdminPage() {
                     value={editCompName}
                     onChange={(e) => setEditCompName(e.target.value)}
                     placeholder="Competition name"
+                    className="min-h-[44px]"
                   />
-                  <Select value={editCompFormat} onValueChange={setEditCompFormat}>
-                    <SelectTrigger>
+                  <Select
+                    value={editCompFormat}
+                    onValueChange={setEditCompFormat}
+                  >
+                    <SelectTrigger className="min-h-[44px]">
                       <SelectValue placeholder="Format" />
                     </SelectTrigger>
                     <SelectContent>
@@ -837,42 +1040,54 @@ export default function AdminPage() {
                     </SelectContent>
                   </Select>
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={saveCompetitionEdit} className="flex-1">
-                      <Check className="h-3 w-3 mr-1" /> Save
+                    <Button
+                      size="sm"
+                      onClick={saveCompetitionEdit}
+                      className="flex-1 min-h-[44px]"
+                    >
+                      <Check className="h-4 w-4 mr-1" /> Save
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={cancelEditingCompetition}
-                      className="flex-1"
+                      className="flex-1 min-h-[44px]"
                     >
-                      <X className="h-3 w-3 mr-1" /> Cancel
+                      <X className="h-4 w-4 mr-1" /> Cancel
                     </Button>
                   </div>
                 </div>
               ) : (
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium truncate">{c.name}</p>
+                    <p className="text-sm font-semibold text-foreground truncate">
+                      {c.name}
+                    </p>
                     <p className="text-xs text-muted-foreground">
-                      {c.format} · {c.status}
+                      {c.format} ({c.status})
                     </p>
                   </div>
-                  <div className="flex gap-1 shrink-0">
+                  <div className="flex gap-1.5 shrink-0">
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => startEditingCompetition(c.id, c.name, c.format)}
+                      onClick={() =>
+                        startEditingCompetition(c.id, c.name, c.format)
+                      }
+                      aria-label={`Edit ${c.name}`}
+                      className="min-h-[44px] min-w-[44px]"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-4 w-4" />
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => confirmDeleteCompetition(c.id, c.name)}
                       disabled={deletingCompId === c.id}
+                      aria-label={`Delete ${c.name}`}
+                      className="min-h-[44px] min-w-[44px]"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>
@@ -884,20 +1099,23 @@ export default function AdminPage() {
           )}
         </div>
 
-        {/* Import teams & players from an existing competition into the active one */}
+        {/* Copy clubs & players from an earlier edition */}
         {competitionId && previousCompetitions.length > 0 && (
-          <div className="pt-2 border-t space-y-2">
+          <div className="pt-3 border-t border-border space-y-2">
             <p className="text-xs text-muted-foreground">
-              Copy teams &amp; players from an earlier competition into{" "}
-              <span className="font-medium text-foreground">{competition?.name}</span>:
+              Copy clubs and players from an earlier season into{" "}
+              <strong className="font-semibold text-foreground">
+                {competition?.name}
+              </strong>
+              :
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <Select
                 value={importSourceCompId}
                 onValueChange={setImportSourceCompId}
               >
-                <SelectTrigger className="flex-1">
-                  <SelectValue placeholder="Choose previous competition" />
+                <SelectTrigger className="flex-1 min-h-[44px]">
+                  <SelectValue placeholder="Choose previous season" />
                 </SelectTrigger>
                 <SelectContent>
                   {previousCompetitions.map((c) => (
@@ -912,26 +1130,28 @@ export default function AdminPage() {
                 variant="secondary"
                 onClick={handleImportRoster}
                 disabled={!importSourceCompId || isImportingRoster}
+                className="min-h-[44px] px-4"
               >
-                <Copy className="h-3.5 w-3.5 mr-1" />
-                {isImportingRoster ? "Copying..." : "Copy Roster"}
+                <Copy className="h-4 w-4 mr-1.5" />
+                {isImportingRoster ? "Copying..." : "Copy roster"}
               </Button>
             </div>
           </div>
         )}
 
-        {/* Create a new competition */}
-        <div className="pt-2 border-t space-y-2">
+        {/* Start a new competition */}
+        <div className="pt-3 border-t border-border space-y-2">
           <p className="text-xs text-muted-foreground">
-            Starting a new competition marks the current active one as completed.
+            Starting a new competition archives the current active season.
           </p>
           <Input
-            placeholder="Competition name (e.g. Season 2)"
+            placeholder="Season name (e.g. Season 2)"
+            className="min-h-[44px]"
             value={newCompName}
             onChange={(e) => setNewCompName(e.target.value)}
           />
           <Select value={newCompFormat} onValueChange={setNewCompFormat}>
-            <SelectTrigger>
+            <SelectTrigger className="min-h-[44px]">
               <SelectValue placeholder="Format" />
             </SelectTrigger>
             <SelectContent>
@@ -942,16 +1162,18 @@ export default function AdminPage() {
           </Select>
           {allCompetitions && allCompetitions.length > 0 && (
             <Select value={carryOverFromId} onValueChange={setCarryOverFromId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Carry over teams & players?" />
+              <SelectTrigger className="min-h-[44px]">
+                <SelectValue placeholder="Carry over clubs and players?" />
               </SelectTrigger>
               <SelectContent>
                 {competition && (
                   <SelectItem value="current">
-                    Carry over teams &amp; players from {competition.name}
+                    Carry over clubs and players from {competition.name}
                   </SelectItem>
                 )}
-                <SelectItem value="none">Start with empty teams &amp; players</SelectItem>
+                <SelectItem value="none">
+                  Start with empty clubs and players
+                </SelectItem>
                 {previousCompetitions.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     Carry over from {c.name}
@@ -960,44 +1182,136 @@ export default function AdminPage() {
               </SelectContent>
             </Select>
           )}
-          <Button onClick={startNewCompetition} className="w-full">
-            <Plus className="h-4 w-4 mr-1" /> Start New Competition
+          <Button
+            onClick={startNewCompetition}
+            className="w-full min-h-[44px] font-semibold"
+          >
+            <Plus className="h-4 w-4 mr-1.5" /> Start new competition
           </Button>
         </div>
-      </Card>
+      </section>
 
-      {/* ── Add Team ───────────────────────────────────────────────────── */}
-      <Card className="p-4 space-y-3">
-        <h2 className="font-semibold flex items-center gap-2">
-          <Shield className="h-4 w-4 text-primary" /> Add Team
-        </h2>
-        <div className="flex gap-2">
+      {/* ── Manage Teams (Add, Rename & Delete) ─────────────────────────── */}
+      <section className="scoreboard-ticket rounded-lg p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+            <Shield className="h-5 w-5 text-foreground" aria-hidden="true" />
+            Manage clubs
+          </h2>
+          <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+            {teams?.length ?? 0} {teams?.length === 1 ? "club" : "clubs"}
+          </span>
+        </div>
+
+        {teams && teams.length > 0 && (
+          <div className="space-y-2">
+            {teams.map((t) => (
+              <div
+                key={t.id}
+                className="p-3 rounded-md bg-secondary/60 space-y-2"
+              >
+                {editingTeamId === t.id ? (
+                  <div className="space-y-2">
+                    <Input
+                      value={editTeamName}
+                      onChange={(e) => setEditTeamName(e.target.value)}
+                      placeholder="Club name"
+                      className="min-h-[44px]"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveTeamEdit();
+                        if (e.key === "Escape") cancelEditingTeam();
+                      }}
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        onClick={saveTeamEdit}
+                        disabled={isSavingTeam}
+                        className="flex-1 min-h-[44px]"
+                      >
+                        <Check className="h-4 w-4 mr-1" />
+                        {isSavingTeam ? "Saving..." : "Save name"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={cancelEditingTeam}
+                        disabled={isSavingTeam}
+                        className="flex-1 min-h-[44px]"
+                      >
+                        <X className="h-4 w-4 mr-1" /> Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-foreground truncate">
+                      {t.name}
+                    </p>
+                    <div className="flex gap-1.5 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => startEditingTeam(t.id, t.name)}
+                        aria-label={`Rename ${t.name}`}
+                        title="Rename club"
+                        className="min-h-[44px] min-w-[44px]"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => confirmDeleteTeam(t.id, t.name)}
+                        disabled={deletingTeamId === t.id}
+                        aria-label={`Delete ${t.name}`}
+                        title="Remove club"
+                        className="min-h-[44px] min-w-[44px]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-1">
           <Input
-            placeholder="Team name"
+            placeholder="New club name"
+            className="min-h-[44px]"
             value={newTeamName}
             onChange={(e) => setNewTeamName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addTeam()}
           />
-          <Button onClick={addTeam} size="sm">
-            <Plus className="h-4 w-4" />
+          <Button
+            onClick={addTeam}
+            className="min-h-[44px] px-4 shrink-0 font-semibold"
+          >
+            <Plus className="h-4 w-4 mr-1" /> Add club
           </Button>
         </div>
-      </Card>
+      </section>
 
       {/* ── Add Player ─────────────────────────────────────────────────── */}
-      <Card className="p-4 space-y-3">
-        <h2 className="font-semibold flex items-center gap-2">
-          <Users className="h-4 w-4 text-primary" /> Add Player
+      <section className="scoreboard-ticket rounded-lg p-5 space-y-4">
+        <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+          <Users className="h-5 w-5 text-foreground" aria-hidden="true" />
+          Add player
         </h2>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Input
             placeholder="Player name"
+            className="min-h-[44px]"
             value={newPlayerName}
             onChange={(e) => setNewPlayerName(e.target.value)}
           />
           <Select value={newPlayerTeam} onValueChange={setNewPlayerTeam}>
-            <SelectTrigger>
-              <SelectValue placeholder="Team" />
+            <SelectTrigger className="min-h-[44px]">
+              <SelectValue placeholder="Club" />
             </SelectTrigger>
             <SelectContent>
               {teams?.map((t) => (
@@ -1008,42 +1322,58 @@ export default function AdminPage() {
             </SelectContent>
           </Select>
           <Input
-            placeholder="Jersey number"
+            placeholder="Shirt number"
             type="number"
+            className="min-h-[44px]"
             value={newPlayerNumber}
             onChange={(e) => setNewPlayerNumber(e.target.value)}
           />
           <Input
-            placeholder="Position"
+            placeholder="Position (optional)"
+            className="min-h-[44px]"
             value={newPlayerPosition}
             onChange={(e) => setNewPlayerPosition(e.target.value)}
           />
         </div>
-        <Button onClick={addPlayer} size="sm" className="w-full">
-          <Plus className="h-4 w-4 mr-1" /> Add Player
+        <Button onClick={addPlayer} className="w-full min-h-[44px] font-semibold">
+          <Plus className="h-4 w-4 mr-1.5" /> Add player
         </Button>
-      </Card>
+      </section>
 
-      {/* ── Manage Players ────────────────────────────────────────────── */}
+      {/* ── Manage Players ─────────────────────────────────────────────── */}
       {players && players.length > 0 && (
-        <Card className="p-4 space-y-3">
-          <h2 className="font-semibold flex items-center gap-2">
-            <Users className="h-4 w-4 text-primary" /> Manage Players
-          </h2>
+        <section className="scoreboard-ticket rounded-lg p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+              <Users className="h-5 w-5 text-foreground" aria-hidden="true" />
+              Manage players
+            </h2>
+            <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+              {players.length} registered
+            </span>
+          </div>
+
           <div className="space-y-2">
             {players.map((p: PlayerWithTeam) => (
-              <div key={p.id} className="p-2 rounded-lg bg-secondary/50 space-y-2">
+              <div
+                key={p.id}
+                className="p-3 rounded-md bg-secondary/60 space-y-2"
+              >
                 {editingPlayerId === p.id ? (
                   <div className="space-y-2">
                     <Input
                       value={editPlayerName}
                       onChange={(e) => setEditPlayerName(e.target.value)}
                       placeholder="Player name"
+                      className="min-h-[44px]"
                     />
-                    <div className="grid grid-cols-2 gap-2">
-                      <Select value={editPlayerTeam} onValueChange={setEditPlayerTeam}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Team" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Select
+                        value={editPlayerTeam}
+                        onValueChange={setEditPlayerTeam}
+                      >
+                        <SelectTrigger className="min-h-[44px]">
+                          <SelectValue placeholder="Club" />
                         </SelectTrigger>
                         <SelectContent>
                           {teams?.map((t) => (
@@ -1055,44 +1385,60 @@ export default function AdminPage() {
                       </Select>
                       <Input
                         type="number"
-                        placeholder="Jersey #"
+                        placeholder="Shirt #"
+                        className="min-h-[44px]"
                         value={editPlayerNumber}
                         onChange={(e) => setEditPlayerNumber(e.target.value)}
                       />
                     </div>
                     <div className="flex gap-2">
-                      <Button size="sm" onClick={savePlayerEdit} className="flex-1">
-                        <Check className="h-3 w-3 mr-1" /> Save
+                      <Button
+                        size="sm"
+                        onClick={savePlayerEdit}
+                        className="flex-1 min-h-[44px]"
+                      >
+                        <Check className="h-4 w-4 mr-1" /> Save
                       </Button>
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={cancelEditingPlayer}
-                        className="flex-1"
+                        className="flex-1 min-h-[44px]"
                       >
-                        <X className="h-3 w-3 mr-1" /> Cancel
+                        <X className="h-4 w-4 mr-1" /> Cancel
                       </Button>
                     </div>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">
-                        {p.name} {p.jersey_number ? `#${p.jersey_number}` : ""}
+                      <p className="text-sm font-semibold text-foreground truncate">
+                        {p.name}{" "}
+                        {p.jersey_number ? `#${p.jersey_number}` : ""}
                       </p>
-                      <p className="text-xs text-muted-foreground">{p.team?.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {p.team?.name ?? "Unassigned"}
+                      </p>
                     </div>
-                    <div className="flex gap-1 shrink-0">
-                      <Button size="sm" variant="outline" onClick={() => startEditingPlayer(p)}>
-                        <Pencil className="h-3 w-3" />
+                    <div className="flex gap-1.5 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => startEditingPlayer(p)}
+                        aria-label={`Edit ${p.name}`}
+                        className="min-h-[44px] min-w-[44px]"
+                      >
+                        <Pencil className="h-4 w-4" />
                       </Button>
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => confirmDeletePlayer(p.id, p.name)}
                         disabled={deletingPlayerId === p.id}
+                        aria-label={`Remove ${p.name}`}
+                        className="min-h-[44px] min-w-[44px]"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
@@ -1100,16 +1446,16 @@ export default function AdminPage() {
               </div>
             ))}
           </div>
-        </Card>
+        </section>
       )}
 
       {/* ── Create Match ───────────────────────────────────────────────── */}
-      <Card className="p-4 space-y-3">
-        <h2 className="font-semibold">Create Match</h2>
-        <div className="grid grid-cols-2 gap-2">
+      <section className="scoreboard-ticket rounded-lg p-5 space-y-4">
+        <h2 className="text-xl font-bold text-foreground">Schedule fixture</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Select value={homeTeam} onValueChange={setHomeTeam}>
-            <SelectTrigger>
-              <SelectValue placeholder="Home team" />
+            <SelectTrigger className="min-h-[44px]">
+              <SelectValue placeholder="Home club" />
             </SelectTrigger>
             <SelectContent>
               {teams?.map((t) => (
@@ -1120,8 +1466,8 @@ export default function AdminPage() {
             </SelectContent>
           </Select>
           <Select value={awayTeam} onValueChange={setAwayTeam}>
-            <SelectTrigger>
-              <SelectValue placeholder="Away team" />
+            <SelectTrigger className="min-h-[44px]">
+              <SelectValue placeholder="Away club" />
             </SelectTrigger>
             <SelectContent>
               {teams?.map((t) => (
@@ -1135,13 +1481,14 @@ export default function AdminPage() {
 
         <Input
           type="datetime-local"
+          className="min-h-[44px]"
           value={matchDate}
           onChange={(e) => setMatchDate(e.target.value)}
         />
 
         <Select value={matchType} onValueChange={setMatchType}>
-          <SelectTrigger>
-            <SelectValue placeholder="Match type" />
+          <SelectTrigger className="min-h-[44px]">
+            <SelectValue placeholder="Competition stage" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="league">League</SelectItem>
@@ -1150,24 +1497,24 @@ export default function AdminPage() {
         </Select>
 
         {matchType === "cup" && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <Select value={matchRound} onValueChange={setMatchRound}>
-              <SelectTrigger>
+              <SelectTrigger className="min-h-[44px]">
                 <SelectValue placeholder="Round" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="playoff">Qualification Playoff</SelectItem>
-                <SelectItem value="semi_final">Semi Final</SelectItem>
+                <SelectItem value="semi_final">Semi-Final</SelectItem>
                 <SelectItem value="final">Final</SelectItem>
               </SelectContent>
             </Select>
             {matchRound === "semi_final" && (
               <Select value={matchLeg} onValueChange={setMatchLeg}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Leg" />
+                <SelectTrigger className="min-h-[44px]">
+                  <SelectValue placeholder="Leg (optional)" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="1">Leg 1</SelectItem>
+                  <SelectItem value="1">Leg 1 (or single leg)</SelectItem>
                   <SelectItem value="2">Leg 2</SelectItem>
                 </SelectContent>
               </Select>
@@ -1175,33 +1522,41 @@ export default function AdminPage() {
           </div>
         )}
 
-        <Button onClick={createMatch} className="w-full">
-          Create Match
+        <Button
+          onClick={createMatch}
+          className="w-full min-h-[44px] font-semibold"
+        >
+          Create fixture
         </Button>
-      </Card>
+      </section>
 
-      {/* ── Match Controls & Full Match Rectification (Scores, Goals, Assists & Cards) ── */}
+      {/* ── Match Controls & Full Match Rectification ──────────────────── */}
       {matches && matches.length > 0 && (
-        <Card className="p-4 space-y-3">
-          <h2 className="font-semibold">Match Controls &amp; Rectification</h2>
-          <p className="text-xs text-muted-foreground">
-            Control live games, or click the pencil icon on any match to edit its scoreline, status, goalscorers, assists, or cards.
-          </p>
+        <section className="scoreboard-ticket rounded-lg p-5 space-y-4">
+          <div>
+            <h2 className="text-xl font-bold text-foreground">
+              Match controls &amp; rectification
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Start or end live fixtures, or click the pencil button on any match to edit its scoreline, goalscorers, assists, or cards.
+            </p>
+          </div>
 
           {[...liveMatches, ...notStarted, ...finishedMatches].map((m) => {
             const isEditingThisMatch = editingMatchId === m.id;
-            const thisMatchPlayers = isEditingThisMatch ? getPlayersForMatch(m) : [];
+            const thisMatchPlayers = isEditingThisMatch
+              ? getPlayersForMatch(m)
+              : [];
 
             return (
               <div
                 key={m.id}
-                className="p-3 rounded-lg bg-secondary/50 space-y-3"
+                className="p-3.5 rounded-md bg-secondary/60 space-y-3"
               >
                 {isEditingThisMatch ? (
                   <div className="space-y-4">
-                    {/* Header with Close button */}
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold">
+                      <p className="text-sm font-bold text-foreground">
                         {m.home_team?.name ?? "Deleted Team"} vs{" "}
                         {m.away_team?.name ?? "Deleted Team"}
                       </p>
@@ -1209,7 +1564,8 @@ export default function AdminPage() {
                         size="sm"
                         variant="ghost"
                         onClick={cancelEditingMatch}
-                        title="Close editor"
+                        aria-label="Close match editor"
+                        className="min-h-[44px] min-w-[44px]"
                       >
                         <X className="h-4 w-4" />
                       </Button>
@@ -1218,45 +1574,53 @@ export default function AdminPage() {
                     {/* 1. Scoreline & Status Rectification */}
                     <div className="space-y-2">
                       <p className="text-xs font-semibold text-muted-foreground">
-                        1. Scoreline &amp; Match Status
+                        1. Scoreline and match status
                       </p>
                       <div className="grid grid-cols-3 gap-2">
                         <div>
-                          <p className="text-[11px] text-muted-foreground mb-1 truncate">
+                          <p className="text-xs text-muted-foreground mb-1 truncate">
                             {m.home_team?.name ?? "Home"}
                           </p>
                           <Input
                             type="number"
                             min={0}
+                            className="min-h-[44px]"
                             value={editHomeScore}
                             onChange={(e) => setEditHomeScore(e.target.value)}
                           />
                         </div>
                         <div>
-                          <p className="text-[11px] text-muted-foreground mb-1 truncate">
+                          <p className="text-xs text-muted-foreground mb-1 truncate">
                             {m.away_team?.name ?? "Away"}
                           </p>
                           <Input
                             type="number"
                             min={0}
+                            className="min-h-[44px]"
                             value={editAwayScore}
                             onChange={(e) => setEditAwayScore(e.target.value)}
                           />
                         </div>
                         <div>
-                          <p className="text-[11px] text-muted-foreground mb-1">Status</p>
+                          <p className="text-xs text-muted-foreground mb-1">
+                            Status
+                          </p>
                           <Select
                             value={editMatchStatus}
-                            onValueChange={(v) => setEditMatchStatus(v as MatchStatus)}
+                            onValueChange={(v) =>
+                              setEditMatchStatus(v as MatchStatus)
+                            }
                           >
-                            <SelectTrigger>
+                            <SelectTrigger className="min-h-[44px]">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="not_started">Not Started</SelectItem>
+                              <SelectItem value="not_started">
+                                Scheduled
+                              </SelectItem>
                               <SelectItem value="live">Live</SelectItem>
                               <SelectItem value="paused">Paused</SelectItem>
-                              <SelectItem value="finished">Finished</SelectItem>
+                              <SelectItem value="finished">Full-time</SelectItem>
                             </SelectContent>
                           </Select>
                         </div>
@@ -1264,51 +1628,64 @@ export default function AdminPage() {
                       <Button
                         size="sm"
                         onClick={saveMatchRectification}
-                        className="w-full"
+                        className="w-full min-h-[44px] font-semibold"
                       >
-                        <Check className="h-3 w-3 mr-1" /> Save Score &amp; Status
+                        <Check className="h-4 w-4 mr-1.5" /> Save score and status
                       </Button>
                     </div>
 
                     {/* 2. Recorded Goals, Assists & Cards for THIS Match */}
-                    <div className="pt-3 border-t space-y-2">
+                    <div className="pt-3 border-t border-border space-y-2">
                       <p className="text-xs font-semibold text-muted-foreground">
-                        2. Goals, Assists &amp; Cards ({editingMatchEvents?.length ?? 0})
+                        2. Goals, assists and cards (
+                        {editingMatchEvents?.length ?? 0})
                       </p>
 
-                      {(!editingMatchEvents || editingMatchEvents.length === 0) && (
+                      {(!editingMatchEvents ||
+                        editingMatchEvents.length === 0) && (
                         <p className="text-xs text-muted-foreground">
-                          No goals, cards, or subs recorded for this match yet.
+                          No goals, cards, or substitutions recorded yet.
                         </p>
                       )}
 
                       {editingMatchEvents?.map((ev) => (
                         <div
                           key={ev.id}
-                          className="p-2 rounded bg-background/80 space-y-2"
+                          className="p-2.5 rounded bg-card border border-border space-y-2"
                         >
                           {editingEventId === ev.id ? (
                             <div className="space-y-2">
                               <div className="grid grid-cols-2 gap-2">
                                 <Select
                                   value={editEventType}
-                                  onValueChange={(v) => setEditEventType(v as EventType)}
+                                  onValueChange={(v) =>
+                                    setEditEventType(v as EventType)
+                                  }
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger className="min-h-[44px]">
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
-                                    <SelectItem value="goal">⚽ Goal</SelectItem>
-                                    <SelectItem value="yellow_card">🟨 Yellow Card</SelectItem>
-                                    <SelectItem value="red_card">🟥 Red Card</SelectItem>
-                                    <SelectItem value="substitution">🔄 Substitution</SelectItem>
+                                    <SelectItem value="goal">Goal</SelectItem>
+                                    <SelectItem value="yellow_card">
+                                      Yellow card
+                                    </SelectItem>
+                                    <SelectItem value="red_card">
+                                      Red card
+                                    </SelectItem>
+                                    <SelectItem value="substitution">
+                                      Substitution
+                                    </SelectItem>
                                   </SelectContent>
                                 </Select>
                                 <Input
                                   type="number"
                                   placeholder="Minute"
+                                  className="min-h-[44px]"
                                   value={editEventMinute}
-                                  onChange={(e) => setEditEventMinute(e.target.value)}
+                                  onChange={(e) =>
+                                    setEditEventMinute(e.target.value)
+                                  }
                                 />
                               </div>
 
@@ -1316,8 +1693,8 @@ export default function AdminPage() {
                                 value={editEventPlayer}
                                 onValueChange={setEditEventPlayer}
                               >
-                                <SelectTrigger>
-                                  <SelectValue placeholder="Player / Scorer" />
+                                <SelectTrigger className="min-h-[44px]">
+                                  <SelectValue placeholder="Player or scorer" />
                                 </SelectTrigger>
                                 <SelectContent>
                                   {thisMatchPlayers.map((p: PlayerWithTeam) => (
@@ -1333,16 +1710,20 @@ export default function AdminPage() {
                                   value={editEventAssist}
                                   onValueChange={setEditEventAssist}
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger className="min-h-[44px]">
                                     <SelectValue placeholder="Assist (optional)" />
                                   </SelectTrigger>
                                   <SelectContent>
-                                    <SelectItem value="none">No Assist</SelectItem>
-                                    {thisMatchPlayers.map((p: PlayerWithTeam) => (
-                                      <SelectItem key={p.id} value={p.id}>
-                                        {p.name} ({p.team?.name})
-                                      </SelectItem>
-                                    ))}
+                                    <SelectItem value="none">
+                                      No assist
+                                    </SelectItem>
+                                    {thisMatchPlayers.map(
+                                      (p: PlayerWithTeam) => (
+                                        <SelectItem key={p.id} value={p.id}>
+                                          {p.name} ({p.team?.name})
+                                        </SelectItem>
+                                      )
+                                    )}
                                   </SelectContent>
                                 </Select>
                               )}
@@ -1351,50 +1732,53 @@ export default function AdminPage() {
                                 <Button
                                   size="sm"
                                   onClick={() => saveEventEdit(m.id)}
-                                  className="flex-1"
+                                  className="flex-1 min-h-[44px]"
                                 >
-                                  <Check className="h-3 w-3 mr-1" /> Save Event
+                                  <Check className="h-4 w-4 mr-1" /> Save event
                                 </Button>
                                 <Button
                                   size="sm"
                                   variant="outline"
                                   onClick={cancelEditingEvent}
-                                  className="flex-1"
+                                  className="flex-1 min-h-[44px]"
                                 >
-                                  <X className="h-3 w-3 mr-1" /> Cancel
+                                  <X className="h-4 w-4 mr-1" /> Cancel
                                 </Button>
                               </div>
                             </div>
                           ) : (
                             <div className="flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="text-xs font-medium truncate">
-                                  {ev.minute}&apos; · {formatEventBadge(ev.event_type)} —{" "}
+                                <p className="text-xs font-semibold text-foreground truncate">
+                                  {ev.minute}&apos; —{" "}
+                                  {formatEventLabel(ev.event_type)}:{" "}
                                   {getPlayerLabel(ev.player_id)}
                                 </p>
                                 {ev.assist_player_id && (
-                                  <p className="text-[11px] text-muted-foreground truncate">
+                                  <p className="text-xs text-muted-foreground truncate">
                                     Assist: {getPlayerLabel(ev.assist_player_id)}
                                   </p>
                                 )}
                               </div>
-                              <div className="flex gap-1 shrink-0">
+                              <div className="flex gap-1.5 shrink-0">
                                 <Button
                                   size="sm"
                                   variant="outline"
                                   onClick={() => startEditingEvent(ev)}
-                                  title="Edit scorer, assist, card or minute"
+                                  aria-label="Edit event"
+                                  className="min-h-[44px] min-w-[44px]"
                                 >
-                                  <Pencil className="h-3 w-3" />
+                                  <Pencil className="h-4 w-4" />
                                 </Button>
                                 <Button
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleDeleteEvent(ev)}
                                   disabled={deletingEventId === ev.id}
-                                  title="Delete event"
+                                  aria-label="Delete event"
+                                  className="min-h-[44px] min-w-[44px]"
                                 >
-                                  <Trash2 className="h-3 w-3" />
+                                  <Trash2 className="h-4 w-4" />
                                 </Button>
                               </div>
                             </div>
@@ -1404,30 +1788,39 @@ export default function AdminPage() {
                     </div>
 
                     {/* 3. Add Missed Goal, Assist, or Card to THIS Match */}
-                    <div className="pt-3 border-t space-y-2">
+                    <div className="pt-3 border-t border-border space-y-2">
                       <p className="text-xs font-semibold text-muted-foreground">
-                        3. Add Missed Goal, Assist or Card
+                        3. Add missed goal, assist or card
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         <Select
                           value={rectifyEventType}
-                          onValueChange={(v) => setRectifyEventType(v as EventType)}
+                          onValueChange={(v) =>
+                            setRectifyEventType(v as EventType)
+                          }
                         >
-                          <SelectTrigger>
+                          <SelectTrigger className="min-h-[44px]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="goal">⚽ Goal</SelectItem>
-                            <SelectItem value="yellow_card">🟨 Yellow Card</SelectItem>
-                            <SelectItem value="red_card">🟥 Red Card</SelectItem>
-                            <SelectItem value="substitution">🔄 Substitution</SelectItem>
+                            <SelectItem value="goal">Goal</SelectItem>
+                            <SelectItem value="yellow_card">
+                              Yellow card
+                            </SelectItem>
+                            <SelectItem value="red_card">Red card</SelectItem>
+                            <SelectItem value="substitution">
+                              Substitution
+                            </SelectItem>
                           </SelectContent>
                         </Select>
                         <Input
                           type="number"
                           placeholder="Minute"
+                          className="min-h-[44px]"
                           value={rectifyEventMinute}
-                          onChange={(e) => setRectifyEventMinute(e.target.value)}
+                          onChange={(e) =>
+                            setRectifyEventMinute(e.target.value)
+                          }
                         />
                       </div>
 
@@ -1435,8 +1828,8 @@ export default function AdminPage() {
                         value={rectifyEventPlayer}
                         onValueChange={setRectifyEventPlayer}
                       >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Player / Scorer" />
+                        <SelectTrigger className="min-h-[44px]">
+                          <SelectValue placeholder="Player or scorer" />
                         </SelectTrigger>
                         <SelectContent>
                           {thisMatchPlayers.map((p: PlayerWithTeam) => (
@@ -1452,11 +1845,11 @@ export default function AdminPage() {
                           value={rectifyEventAssist}
                           onValueChange={setRectifyEventAssist}
                         >
-                          <SelectTrigger>
+                          <SelectTrigger className="min-h-[44px]">
                             <SelectValue placeholder="Assist (optional)" />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="none">No Assist</SelectItem>
+                            <SelectItem value="none">No assist</SelectItem>
                             {thisMatchPlayers.map((p: PlayerWithTeam) => (
                               <SelectItem key={p.id} value={p.id}>
                                 {p.name} ({p.team?.name})
@@ -1470,30 +1863,32 @@ export default function AdminPage() {
                         size="sm"
                         variant="secondary"
                         onClick={recordRectifyEvent}
-                        className="w-full"
+                        className="w-full min-h-[44px] font-semibold"
                       >
-                        <Plus className="h-3.5 w-3.5 mr-1" /> Add to Match
+                        <Plus className="h-4 w-4 mr-1.5" /> Add to match
                       </Button>
                     </div>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">
-                        {m.home_team?.name ?? "Deleted Team"} {m.home_score ?? 0} –{" "}
-                        {m.away_score ?? 0} {m.away_team?.name ?? "Deleted Team"}
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <p className="text-sm font-semibold text-foreground truncate tabular-nums">
+                        {m.home_team?.name ?? "Deleted Team"}{" "}
+                        {m.home_score ?? 0} – {m.away_score ?? 0}{" "}
+                        {m.away_team?.name ?? "Deleted Team"}
                       </p>
                       <MatchStatusBadge status={m.status} />
                     </div>
-                    <div className="flex gap-1 shrink-0">
+                    <div className="flex gap-1.5 shrink-0">
                       {m.status === "not_started" && (
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => updateMatchStatus(m.id, "live")}
-                          title="Start match"
+                          aria-label="Start match"
+                          className="min-h-[44px] min-w-[44px]"
                         >
-                          <Play className="h-3 w-3" />
+                          <Play className="h-4 w-4" />
                         </Button>
                       )}
                       {m.status === "live" && (
@@ -1502,17 +1897,19 @@ export default function AdminPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => updateMatchStatus(m.id, "paused")}
-                            title="Pause match"
+                            aria-label="Pause match"
+                            className="min-h-[44px] min-w-[44px]"
                           >
-                            <Pause className="h-3 w-3" />
+                            <Pause className="h-4 w-4" />
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => updateMatchStatus(m.id, "finished")}
-                            title="End match"
+                            aria-label="End match"
+                            className="min-h-[44px] min-w-[44px]"
                           >
-                            <Square className="h-3 w-3" />
+                            <Square className="h-4 w-4" />
                           </Button>
                         </>
                       )}
@@ -1522,17 +1919,19 @@ export default function AdminPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => updateMatchStatus(m.id, "live")}
-                            title="Resume match"
+                            aria-label="Resume match"
+                            className="min-h-[44px] min-w-[44px]"
                           >
-                            <Play className="h-3 w-3" />
+                            <Play className="h-4 w-4" />
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => updateMatchStatus(m.id, "finished")}
-                            title="End match"
+                            aria-label="End match"
+                            className="min-h-[44px] min-w-[44px]"
                           >
-                            <Square className="h-3 w-3" />
+                            <Square className="h-4 w-4" />
                           </Button>
                         </>
                       )}
@@ -1540,9 +1939,10 @@ export default function AdminPage() {
                         size="sm"
                         variant="outline"
                         onClick={() => startEditingMatch(m)}
-                        title="Edit score, status, scorers, assists or cards"
+                        aria-label="Edit match score and events"
+                        className="min-h-[44px] min-w-[44px]"
                       >
-                        <Pencil className="h-3 w-3" />
+                        <Pencil className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
@@ -1550,17 +1950,18 @@ export default function AdminPage() {
               </div>
             );
           })}
-        </Card>
+        </section>
       )}
 
       {/* ── Quick Live Event Recording ─────────────────────────────────── */}
-      <Card className="p-4 space-y-3">
-        <h2 className="font-semibold flex items-center gap-2">
-          <CircleDot className="h-4 w-4 text-primary" /> Record Live Event
+      <section className="scoreboard-ticket rounded-lg p-5 space-y-4">
+        <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+          <CircleDot className="h-5 w-5 text-foreground" aria-hidden="true" />
+          Record live event
         </h2>
 
         <Select value={eventMatch} onValueChange={setEventMatch}>
-          <SelectTrigger>
+          <SelectTrigger className="min-h-[44px]">
             <SelectValue placeholder="Select live match" />
           </SelectTrigger>
           <SelectContent>
@@ -1578,26 +1979,27 @@ export default function AdminPage() {
             value={eventType}
             onValueChange={(v) => setEventType(v as EventType)}
           >
-            <SelectTrigger>
+            <SelectTrigger className="min-h-[44px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="goal">⚽ Goal</SelectItem>
-              <SelectItem value="yellow_card">🟨 Yellow Card</SelectItem>
-              <SelectItem value="red_card">🟥 Red Card</SelectItem>
-              <SelectItem value="substitution">🔄 Substitution</SelectItem>
+              <SelectItem value="goal">Goal</SelectItem>
+              <SelectItem value="yellow_card">Yellow card</SelectItem>
+              <SelectItem value="red_card">Red card</SelectItem>
+              <SelectItem value="substitution">Substitution</SelectItem>
             </SelectContent>
           </Select>
           <Input
             placeholder="Minute"
             type="number"
+            className="min-h-[44px]"
             value={eventMinute}
             onChange={(e) => setEventMinute(e.target.value)}
           />
         </div>
 
         <Select value={eventPlayer} onValueChange={setEventPlayer}>
-          <SelectTrigger>
+          <SelectTrigger className="min-h-[44px]">
             <SelectValue placeholder="Player" />
           </SelectTrigger>
           <SelectContent>
@@ -1611,11 +2013,11 @@ export default function AdminPage() {
 
         {eventType === "goal" && (
           <Select value={eventAssist} onValueChange={setEventAssist}>
-            <SelectTrigger>
+            <SelectTrigger className="min-h-[44px]">
               <SelectValue placeholder="Assist (optional)" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">None</SelectItem>
+              <SelectItem value="none">No assist</SelectItem>
               {matchPlayers.map((p: PlayerWithTeam) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.name}
@@ -1625,10 +2027,13 @@ export default function AdminPage() {
           </Select>
         )}
 
-        <Button onClick={recordEvent} className="w-full">
-          Record Event
+        <Button
+          onClick={recordEvent}
+          className="w-full min-h-[44px] font-semibold"
+        >
+          Record event
         </Button>
-      </Card>
+      </section>
     </div>
   );
 }

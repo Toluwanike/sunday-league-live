@@ -1,8 +1,4 @@
-// HistoryDetailPage.tsx
-// Shows the full detail view for a specific past (or active) competition
-// Includes: final standings, cup results, top scorer, top assister, all matches
-// Accessed via /history/:id
-
+import { useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -10,11 +6,10 @@ import {
   fetchMatches,
   fetchTeams,
   fetchAllEvents,
+  type MatchEventWithPlayer,
 } from "@/lib/supabase-helpers";
-import { Card } from "@/components/ui/card";
-import { Trophy, Shield, Star, ArrowLeft, CircleDot } from "lucide-react";
-import { useMemo } from "react";
 import MatchCard from "@/components/MatchCard";
+import { Trophy, Shield, Star, ArrowLeft, ArrowRight } from "lucide-react";
 
 type StandingRow = {
   teamId: string;
@@ -32,35 +27,31 @@ type StandingRow = {
 export default function HistoryDetailPage() {
   const { id } = useParams<{ id: string }>();
 
-  // Fetch this specific competition by ID
   const { data: competition, isLoading: compLoading } = useQuery({
     queryKey: ["competition", id],
     queryFn: () => fetchCompetition(id!),
     enabled: !!id,
   });
 
-  // Fetch all matches for this competition
   const { data: matches } = useQuery({
     queryKey: ["matches", id],
     queryFn: () => fetchMatches(id),
     enabled: !!id,
   });
 
-  // Fetch all teams for this competition
   const { data: teams } = useQuery({
     queryKey: ["teams", id],
     queryFn: () => fetchTeams(id),
     enabled: !!id,
   });
 
-  // Fetch all events for this competition — for top scorer and top assister
   const { data: events } = useQuery({
     queryKey: ["all-events", id],
     queryFn: () => fetchAllEvents(id),
     enabled: !!id,
   });
 
-  // ── Calculate final standings ──────────────────────────────────────────
+  // ── Final League Standings ────────────────────────────────────────────
   const standings = useMemo(() => {
     if (!teams || !matches) return [];
 
@@ -69,31 +60,49 @@ export default function HistoryDetailPage() {
       map.set(t.id, {
         teamId: t.id,
         teamName: t.name,
-        played: 0, won: 0, drawn: 0, lost: 0,
-        gf: 0, ga: 0, gd: 0, points: 0,
+        played: 0,
+        won: 0,
+        drawn: 0,
+        lost: 0,
+        gf: 0,
+        ga: 0,
+        gd: 0,
+        points: 0,
       })
     );
 
     matches
       .filter((m) => m.status === "finished")
-      // Only league matches count toward standings — exclude cup
       .filter((m) => m.match_type === "league" || !m.match_type)
       .forEach((m) => {
+        if (!m.home_team_id || !m.away_team_id) return;
         const home = map.get(m.home_team_id);
         const away = map.get(m.away_team_id);
         if (!home || !away) return;
 
-        home.played++; away.played++;
-        home.gf += m.home_score; home.ga += m.away_score;
-        away.gf += m.away_score; away.ga += m.home_score;
+        const homeGoals = m.home_score ?? 0;
+        const awayGoals = m.away_score ?? 0;
 
-        if (m.home_score > m.away_score) {
-          home.won++; home.points += 3; away.lost++;
-        } else if (m.home_score < m.away_score) {
-          away.won++; away.points += 3; home.lost++;
+        home.played += 1;
+        away.played += 1;
+        home.gf += homeGoals;
+        home.ga += awayGoals;
+        away.gf += awayGoals;
+        away.ga += homeGoals;
+
+        if (homeGoals > awayGoals) {
+          home.won += 1;
+          home.points += 3;
+          away.lost += 1;
+        } else if (homeGoals < awayGoals) {
+          away.won += 1;
+          away.points += 3;
+          home.lost += 1;
         } else {
-          home.drawn++; away.drawn++;
-          home.points += 1; away.points += 1;
+          home.drawn += 1;
+          away.drawn += 1;
+          home.points += 1;
+          away.points += 1;
         }
 
         home.gd = home.gf - home.ga;
@@ -105,205 +114,300 @@ export default function HistoryDetailPage() {
     );
   }, [matches, teams]);
 
-  // ── Top scorer ─────────────────────────────────────────────────────────
+  // ── Golden Boot Leader ────────────────────────────────────────────────
   const topScorer = useMemo(() => {
     if (!events) return null;
     const map = new Map<string, { name: string; goals: number }>();
     events
-      .filter((e: any) => e.event_type === "goal")
-      .forEach((e: any) => {
-        const existing = map.get(e.player_id) ?? {
+      .filter((e: MatchEventWithPlayer) => e.event_type === "goal" && e.player_id)
+      .forEach((e: MatchEventWithPlayer) => {
+        const pid = e.player_id!;
+        const existing = map.get(pid) ?? {
           name: e.player?.name ?? "Unknown",
           goals: 0,
         };
-        map.set(e.player_id, { ...existing, goals: existing.goals + 1 });
+        map.set(pid, { ...existing, goals: existing.goals + 1 });
       });
     return Array.from(map.values()).sort((a, b) => b.goals - a.goals)[0] ?? null;
   }, [events]);
 
-  // ── Top assister ───────────────────────────────────────────────────────
+  // ── Top Assist Provider ───────────────────────────────────────────────
   const topAssist = useMemo(() => {
     if (!events) return null;
     const map = new Map<string, { name: string; assists: number }>();
     events
-      .filter((e: any) => e.event_type === "goal" && e.assist_player_id)
-      .forEach((e: any) => {
-        const existing = map.get(e.assist_player_id) ?? {
+      .filter(
+        (e: MatchEventWithPlayer) =>
+          e.event_type === "goal" && e.assist_player_id
+      )
+      .forEach((e: MatchEventWithPlayer) => {
+        const aid = e.assist_player_id!;
+        const existing = map.get(aid) ?? {
           name: e.assist_player?.name ?? "Unknown",
           assists: 0,
         };
-        map.set(e.assist_player_id, {
-          ...existing,
-          assists: existing.assists + 1,
-        });
+        map.set(aid, { ...existing, assists: existing.assists + 1 });
       });
     return (
       Array.from(map.values()).sort((a, b) => b.assists - a.assists)[0] ?? null
     );
   }, [events]);
 
-  // ── Cup matches ────────────────────────────────────────────────────────
+  // ── Cup & League Match Groups ─────────────────────────────────────────
   const cupFinal = matches?.find(
     (m) => m.match_type === "cup" && m.round === "final"
   );
-  const semiFinals = matches?.filter(
-    (m) => m.match_type === "cup" && m.round === "semi_final"
-  );
+
+  const semiFinals = matches
+    ?.filter((m) => m.match_type === "cup" && m.round === "semi_final")
+    .sort((a, b) => (a.leg ?? 1) - (b.leg ?? 1));
+
   const finishedLeagueMatches = matches
-    ?.filter((m) => m.status === "finished" && (m.match_type === "league" || !m.match_type))
-    .sort((a, b) => new Date(b.match_date).getTime() - new Date(a.match_date).getTime());
+    ?.filter(
+      (m) =>
+        m.status === "finished" &&
+        (m.match_type === "league" || !m.match_type)
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.match_date).getTime() - new Date(a.match_date).getTime()
+    );
 
   if (compLoading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <div
+        className="flex items-center justify-center h-64"
+        role="status"
+        aria-label="Loading season archive"
+      >
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
 
   if (!competition) {
     return (
-      <div className="text-center py-16">
-        <p className="text-muted-foreground">Competition not found.</p>
-        <Link to="/history" className="text-primary text-sm hover:underline mt-2 block">
-          ← Back to History
+      <div className="scoreboard-ticket rounded-lg text-center py-14 px-4">
+        <p className="font-semibold text-foreground">Season not found</p>
+        <Link
+          to="/history"
+          className="inline-flex items-center gap-1.5 min-h-[44px] px-3 mt-2 text-sm font-semibold text-primary hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to past seasons
         </Link>
       </div>
     );
   }
 
+  const leagueChampionName =
+    competition.league_winner?.name ??
+    (standings.length > 0 && standings[0].played > 0
+      ? standings[0].teamName
+      : "Not recorded");
+
+  const cupChampionName = (() => {
+    if (competition.cup_winner?.name) return competition.cup_winner.name;
+    if (cupFinal && cupFinal.status === "finished") {
+      const h = cupFinal.home_score ?? 0;
+      const a = cupFinal.away_score ?? 0;
+      if (h > a) return cupFinal.home_team?.name ?? "Not recorded";
+      if (a > h) return cupFinal.away_team?.name ?? "Not recorded";
+    }
+    return "Not recorded";
+  })();
+
+  const totalMatchesPlayed =
+    matches?.filter((m) => m.status === "finished").length ?? 0;
+  const totalGoalsScored =
+    events?.filter((e: MatchEventWithPlayer) => e.event_type === "goal")
+      .length ?? 0;
+
   return (
     <div className="space-y-8">
+      {/* ── Back Link & Season Masthead ─────────────────────────────────── */}
+      <div className="space-y-3">
+        <Link
+          to="/history"
+          className="inline-flex items-center gap-1.5 min-h-[44px] pr-3 text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          All seasons
+        </Link>
 
-      {/* ── Back button ──────────────────────────────────────────────────── */}
-      <Link
-        to="/history"
-        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Back to History
-      </Link>
-
-      {/* ── Competition header ───────────────────────────────────────────── */}
-      <div>
-        <div className="flex items-center gap-3 mb-1">
-          <h1 className="text-2xl font-bold">{competition.name}</h1>
-          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-            competition.status === "active"
-              ? "bg-primary/10 text-primary"
-              : "bg-secondary text-muted-foreground"
-          }`}>
-            {competition.status === "active" ? "Active" : "Completed"}
+        <header className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
+              {competition.name}
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              {competition.format} edition archive
+            </p>
+          </div>
+          <span
+            className={`text-xs font-semibold px-2.5 py-1 rounded ${
+              competition.status === "active"
+                ? "bg-primary text-primary-foreground"
+                : "bg-secondary text-muted-foreground"
+            }`}
+          >
+            {competition.status === "active" ? "Current season" : "Completed"}
           </span>
-        </div>
-        <p className="text-sm text-muted-foreground">{competition.format}</p>
+        </header>
       </div>
 
-      {/* ── Winners banner — only shown for completed competitions ──────── */}
+      {/* ── Season Honours (Completed Editions) ─────────────────────────── */}
       {competition.status === "completed" && (
-        <div className="grid grid-cols-2 gap-3">
-          <Card className="p-4 border-primary/20 bg-primary/5">
-            <div className="flex items-center gap-2 mb-1">
-              <Shield className="h-4 w-4 text-primary" />
-              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                League Winner
-              </span>
+        <section aria-label="Season champions" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="scoreboard-ticket rounded-lg p-4 border-primary/40 bg-primary/5 flex items-center gap-3.5">
+            <span className="w-10 h-10 rounded-md bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+              <Shield className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground">
+                League champions
+              </p>
+              <p className="font-display text-2xl font-bold text-foreground truncate">
+                {leagueChampionName}
+              </p>
             </div>
-            <p className="font-bold text-lg">
-              {competition.league_winner?.name ?? "TBD"}
-            </p>
-          </Card>
-          <Card className="p-4 border-primary/20 bg-primary/5">
-            <div className="flex items-center gap-2 mb-1">
-              <Star className="h-4 w-4 text-primary" />
-              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Cup Winner
-              </span>
+          </div>
+
+          <div className="scoreboard-ticket rounded-lg p-4 border-primary/40 bg-primary/5 flex items-center gap-3.5">
+            <span className="w-10 h-10 rounded-md bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+              <Star className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground">
+                Cup champions
+              </p>
+              <p className="font-display text-2xl font-bold text-foreground truncate">
+                {cupChampionName}
+              </p>
             </div>
-            <p className="font-bold text-lg">
-              {competition.cup_winner?.name ?? "TBD"}
-            </p>
-          </Card>
-        </div>
+          </div>
+        </section>
       )}
 
-      {/* ── Quick stats ──────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card className="p-4 text-center">
-          <div className="text-2xl font-bold font-mono text-primary">
-            {matches?.filter((m) => m.status === "finished").length ?? 0}
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">Matches Played</div>
-        </Card>
-        <Card className="p-4 text-center">
-          <div className="text-2xl font-bold font-mono text-primary">
-            {events?.filter((e: any) => e.event_type === "goal").length ?? 0}
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">Total Goals</div>
-        </Card>
-        <Card className="p-4 text-center">
-          <div className="text-lg font-bold text-primary truncate">
-            {topScorer?.name ?? "—"}
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {topScorer ? `Top Scorer · ${topScorer.goals} goals` : "Top Scorer"}
-          </div>
-        </Card>
-        <Card className="p-4 text-center">
-          <div className="text-lg font-bold text-primary truncate">
-            {topAssist?.name ?? "—"}
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {topAssist
-              ? `Top Assist · ${topAssist.assists} assists`
-              : "Top Assist"}
-          </div>
-        </Card>
-      </div>
+      {/* ── Season Ledger Strip ─────────────────────────────────────────── */}
+      <section aria-label="Season totals" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="scoreboard-ticket rounded-lg p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Matches played
+          </p>
+          <p className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-foreground mt-1">
+            {totalMatchesPlayed}
+          </p>
+        </div>
 
-      {/* ── Final standings table ─────────────────────────────────────────── */}
+        <div className="scoreboard-ticket rounded-lg p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Goals scored
+          </p>
+          <p className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-foreground mt-1">
+            {totalGoalsScored}
+          </p>
+        </div>
+
+        <div className="scoreboard-ticket rounded-lg p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Golden Boot
+          </p>
+          <p className="font-display text-2xl font-bold text-foreground truncate mt-1">
+            {topScorer?.name ?? "—"}
+          </p>
+          {topScorer && (
+            <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
+              {topScorer.goals} {topScorer.goals === 1 ? "goal" : "goals"}
+            </p>
+          )}
+        </div>
+
+        <div className="scoreboard-ticket rounded-lg p-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Top playmaker
+          </p>
+          <p className="font-display text-2xl font-bold text-foreground truncate mt-1">
+            {topAssist?.name ?? "—"}
+          </p>
+          {topAssist && (
+            <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
+              {topAssist.assists}{" "}
+              {topAssist.assists === 1 ? "assist" : "assists"}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* ── Final League Standings ──────────────────────────────────────── */}
       {standings.length > 0 && (
-        <div>
-          <h2 className="text-lg font-semibold mb-3 flex items-center gap-2">
-            <Trophy className="h-5 w-5 text-primary" />
-            Final Standings
+        <section aria-labelledby="archive-standings-heading" className="space-y-3">
+          <h2
+            id="archive-standings-heading"
+            className="text-xl font-bold text-foreground"
+          >
+            Final league table
           </h2>
-          <Card className="overflow-hidden">
+
+          <div className="scoreboard-ticket rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border bg-secondary/50">
-                    <th className="text-left p-3 font-medium text-muted-foreground">#</th>
-                    <th className="text-left p-3 font-medium text-muted-foreground">Team</th>
-                    <th className="text-center p-3 font-medium text-muted-foreground">P</th>
-                    <th className="text-center p-3 font-medium text-muted-foreground">W</th>
-                    <th className="text-center p-3 font-medium text-muted-foreground">D</th>
-                    <th className="text-center p-3 font-medium text-muted-foreground">L</th>
-                    <th className="text-center p-3 font-medium text-muted-foreground">GD</th>
-                    <th className="text-center p-3 font-semibold text-foreground">Pts</th>
+                  <tr className="border-b border-border bg-secondary/70 text-muted-foreground">
+                    <th className="text-left py-2.5 px-3 font-semibold w-12">
+                      Pos
+                    </th>
+                    <th className="text-left py-2.5 px-3 font-semibold min-w-[140px]">
+                      Club
+                    </th>
+                    <th className="text-center py-2.5 px-2.5 font-semibold">P</th>
+                    <th className="text-center py-2.5 px-2.5 font-semibold">W</th>
+                    <th className="text-center py-2.5 px-2.5 font-semibold">D</th>
+                    <th className="text-center py-2.5 px-2.5 font-semibold">L</th>
+                    <th className="text-center py-2.5 px-2.5 font-semibold">
+                      GD
+                    </th>
+                    <th className="text-center py-2.5 px-3 font-bold text-foreground">
+                      Pts
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {standings.map((row, i) => (
                     <tr
                       key={row.teamId}
-                      className={`border-b border-border/50 transition-colors ${
-                        i === 0 ? "bg-primary/5" : "hover:bg-secondary/30"
+                      className={`border-b last:border-b-0 border-border ${
+                        i === 0 ? "bg-primary/5" : "hover:bg-secondary/40"
                       }`}
                     >
-                      <td className="p-3 font-mono text-muted-foreground">
-                        {/* Gold trophy for the winner */}
-                        {i === 0 ? "🏆" : i + 1}
+                      <td className="py-3 px-3 tabular-nums font-semibold">
+                        {i === 0 ? (
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded bg-primary text-primary-foreground text-xs font-bold">
+                            1
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">{i + 1}</span>
+                        )}
                       </td>
-                      <td className="p-3 font-semibold">{row.teamName}</td>
-                      <td className="text-center p-3 font-mono">{row.played}</td>
-                      <td className="text-center p-3 font-mono">{row.won}</td>
-                      <td className="text-center p-3 font-mono">{row.drawn}</td>
-                      <td className="text-center p-3 font-mono">{row.lost}</td>
-                      <td className="text-center p-3 font-mono">
+                      <td className="py-3 px-3 font-semibold text-foreground">
+                        {row.teamName}
+                      </td>
+                      <td className="text-center py-3 px-2.5 tabular-nums text-foreground">
+                        {row.played}
+                      </td>
+                      <td className="text-center py-3 px-2.5 tabular-nums text-foreground">
+                        {row.won}
+                      </td>
+                      <td className="text-center py-3 px-2.5 tabular-nums text-muted-foreground">
+                        {row.drawn}
+                      </td>
+                      <td className="text-center py-3 px-2.5 tabular-nums text-muted-foreground">
+                        {row.lost}
+                      </td>
+                      <td className="text-center py-3 px-2.5 tabular-nums font-medium text-foreground">
                         {row.gd > 0 ? `+${row.gd}` : row.gd}
                       </td>
-                      <td className="text-center p-3 font-mono font-bold text-primary">
+                      <td className="text-center py-3 px-3 tabular-nums font-bold text-primary">
                         {row.points}
                       </td>
                     </tr>
@@ -311,72 +415,104 @@ export default function HistoryDetailPage() {
                 </tbody>
               </table>
             </div>
-          </Card>
-        </div>
+          </div>
+        </section>
       )}
 
-      {/* ── Cup final result ──────────────────────────────────────────────── */}
+      {/* ── Cup Final Result ────────────────────────────────────────────── */}
       {cupFinal && (
-        <div>
-          <h2 className="text-lg font-semibold mb-3 flex items-center gap-2">
-            <Star className="h-5 w-5 text-primary" />
+        <section aria-labelledby="archive-final-heading" className="space-y-3">
+          <h2
+            id="archive-final-heading"
+            className="text-xl font-bold text-foreground"
+          >
             Cup Final
           </h2>
-          <Link to={`/match/${cupFinal.id}`}>
-            <Card className="p-5 border-primary/20 hover:border-primary/40 transition-colors">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex-1 text-right">
-                  <p className="font-bold">{cupFinal.home_team.name}</p>
+          <Link
+            to={`/match/${cupFinal.id}`}
+            className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <article className="scoreboard-ticket rounded-lg p-5 border-primary/40 hover:border-foreground/30 transition-colors">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                <p className="font-bold text-base sm:text-lg text-right text-foreground truncate">
+                  {cupFinal.home_team?.name ?? "Deleted Team"}
+                </p>
+                <div className="px-3.5 py-1.5 rounded bg-secondary font-display text-3xl font-extrabold tabular-nums text-foreground text-center">
+                  {cupFinal.home_score ?? 0} – {cupFinal.away_score ?? 0}
                 </div>
-                <div className="text-center">
-                  <div className="font-mono text-3xl font-bold">
-                    {cupFinal.home_score} : {cupFinal.away_score}
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-1">Full Time</p>
-                </div>
-                <div className="flex-1">
-                  <p className="font-bold">{cupFinal.away_team.name}</p>
-                </div>
+                <p className="font-bold text-base sm:text-lg text-left text-foreground truncate">
+                  {cupFinal.away_team?.name ?? "Deleted Team"}
+                </p>
               </div>
-            </Card>
+              <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  {cupFinal.status === "finished" ? "Full-time" : "Scheduled"}
+                </span>
+                <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                  Match timeline
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+            </article>
           </Link>
-        </div>
+        </section>
       )}
 
-      {/* ── Semi final results ────────────────────────────────────────────── */}
+      {/* ── Semi-Final Results ──────────────────────────────────────────── */}
       {semiFinals && semiFinals.length > 0 && (
-        <div>
-          <h2 className="text-lg font-semibold mb-3">Semi Finals</h2>
+        <section aria-labelledby="archive-semis-heading" className="space-y-3">
+          <h2
+            id="archive-semis-heading"
+            className="text-xl font-bold text-foreground"
+          >
+            Cup Semi-Finals
+          </h2>
           <div className="grid gap-3">
             {semiFinals.map((m, i) => (
               <div key={m.id}>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 px-1">
-                  Semi Final — Leg {m.leg ?? i + 1}
+                <p className="text-xs font-semibold text-muted-foreground mb-1 px-0.5">
+                  Semi-Final{m.leg ? ` — Leg ${m.leg}` : ` ${i + 1}`}
                 </p>
                 <MatchCard match={m} />
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* ── All league results ────────────────────────────────────────────── */}
+      {/* ── Completed League Results ────────────────────────────────────── */}
       {finishedLeagueMatches && finishedLeagueMatches.length > 0 && (
-        <div>
-          <h2 className="text-lg font-semibold mb-3 flex items-center gap-2">
-            <CircleDot className="h-5 w-5 text-primary" />
-            League Results
+        <section aria-labelledby="archive-league-heading" className="space-y-3">
+          <h2
+            id="archive-league-heading"
+            className="text-xl font-bold text-foreground"
+          >
+            League results
           </h2>
           <div className="grid gap-3">
             {finishedLeagueMatches.map((m, i) => (
               <div key={m.id}>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 px-1">
+                <p className="text-xs font-semibold text-muted-foreground mb-1 px-0.5">
                   Match {finishedLeagueMatches.length - i}
                 </p>
                 <MatchCard match={m} />
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* ── Empty Season State ──────────────────────────────────────────── */}
+      {standings.length === 0 && !cupFinal && !finishedLeagueMatches?.length && (
+        <div className="scoreboard-ticket rounded-lg text-center py-12 px-4">
+          <Trophy
+            className="h-9 w-9 mx-auto text-muted-foreground mb-2"
+            aria-hidden="true"
+          />
+          <p className="font-semibold text-foreground">No results recorded</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Matches played during this edition will appear here.
+          </p>
         </div>
       )}
     </div>

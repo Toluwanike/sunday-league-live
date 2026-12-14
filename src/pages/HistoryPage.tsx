@@ -1,17 +1,9 @@
-// HistoryPage.tsx
-// Shows all completed past competitions as cards
-// Each card shows the competition name, format, league winner and cup winner
-// Clicking a card takes you to the full detail view for that edition
-
 import { useQuery } from "@tanstack/react-query";
-import { fetchAllCompetitions } from "@/lib/supabase-helpers";
-import { Card } from "@/components/ui/card";
-import { Trophy, Shield, Star } from "lucide-react";
 import { Link } from "react-router-dom";
+import { fetchAllCompetitions } from "@/lib/supabase-helpers";
+import { Trophy, Shield, Star, ArrowRight } from "lucide-react";
 
 export default function HistoryPage() {
-  // Fetch all competitions — both active and completed
-  // So the current one shows at the top marked as Active
   const { data: competitions, isLoading } = useQuery({
     queryKey: ["all-competitions"],
     queryFn: fetchAllCompetitions,
@@ -19,105 +11,122 @@ export default function HistoryPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <div
+        className="flex items-center justify-center h-64"
+        role="status"
+        aria-label="Loading competition history"
+      >
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Trophy className="h-6 w-6 text-primary" />
-          Competition History
+      <header>
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
+          Past Seasons &amp; Archive
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Every edition of the Talksport Sunday League
+          Final league tables, cup winners and match results from every edition
         </p>
-      </div>
+      </header>
 
-      {/* Competition cards — most recent first */}
-      <div className="space-y-3">
-        {competitions?.map((c) => (
-          <Link key={c.id} to={`/history/${c.id}`}>
-            <Card className={`p-5 hover:border-primary/40 transition-colors cursor-pointer ${
-              c.status === "active" ? "border-primary/30 bg-primary/5" : ""
-            }`}>
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1 min-w-0">
+      <div className="grid gap-3">
+        {competitions?.map((c) => {
+          const isActive = c.status === "active";
 
-                  {/* Competition name + status badge */}
-                  <div className="flex items-center gap-2 mb-1">
-                    <h2 className="font-bold text-lg truncate">{c.name}</h2>
-                    {/* Active badge — only shown for the current competition */}
-                    {c.status === "active" && (
-                      <span className="text-xs font-semibold bg-primary/10 text-primary px-2 py-0.5 rounded-full shrink-0">
-                        Active
+          return (
+            <Link
+              key={c.id}
+              to={`/history/${c.id}`}
+              className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <article
+                className={`scoreboard-ticket rounded-lg p-5 transition-colors hover:border-foreground/30 ${
+                  isActive ? "border-primary/40" : ""
+                }`}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-2xl font-bold text-foreground truncate">
+                        {c.name}
+                      </h2>
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-0.5 rounded shrink-0 ${
+                          isActive
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-muted-foreground"
+                        }`}
+                      >
+                        {isActive ? "Current season" : "Completed"}
                       </span>
+                    </div>
+
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {c.format} format
+                    </p>
+
+                    {!isActive && (
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 border-t border-border text-xs">
+                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                          <Shield
+                            className="h-3.5 w-3.5 text-foreground shrink-0"
+                            aria-hidden="true"
+                          />
+                          League champions:{" "}
+                          <strong className="font-semibold text-foreground">
+                            {c.league_winner?.name ?? "View standings"}
+                          </strong>
+                        </span>
+
+                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                          <Star
+                            className="h-3.5 w-3.5 text-foreground shrink-0"
+                            aria-hidden="true"
+                          />
+                          Cup champions:{" "}
+                          <strong className="font-semibold text-foreground">
+                            {c.cup_winner?.name ?? "View bracket"}
+                          </strong>
+                        </span>
+                      </div>
                     )}
-                    {c.status === "completed" && (
-                      <span className="text-xs font-semibold bg-secondary text-muted-foreground px-2 py-0.5 rounded-full shrink-0">
-                        Completed
-                      </span>
+
+                    {isActive && (
+                      <p className="text-xs font-medium text-primary pt-1">
+                        Season in progress — open live standings and fixtures
+                      </p>
                     )}
                   </div>
 
-                  {/* Format pill e.g. 5-a-side */}
-                  <p className="text-xs text-muted-foreground mb-3">
-                    {c.format}
-                  </p>
-
-                  {/* Winners row — only shown once competition is completed */}
-                  {c.status === "completed" && (
-                    <div className="flex flex-wrap gap-4">
-                      {/* League winner */}
-                      <div className="flex items-center gap-1.5">
-                        <Shield className="h-3.5 w-3.5 text-primary shrink-0" />
-                        <span className="text-xs text-muted-foreground">
-                          League:
-                        </span>
-                        <span className="text-xs font-semibold">
-                          {c.league_winner?.name ?? "TBD"}
-                        </span>
-                      </div>
-                      {/* Cup winner */}
-                      <div className="flex items-center gap-1.5">
-                        <Star className="h-3.5 w-3.5 text-primary shrink-0" />
-                        <span className="text-xs text-muted-foreground">
-                          Cup:
-                        </span>
-                        <span className="text-xs font-semibold">
-                          {c.cup_winner?.name ?? "TBD"}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Active competition hint */}
-                  {c.status === "active" && (
-                    <p className="text-xs text-primary">
-                      Currently in progress — tap to view
-                    </p>
-                  )}
+                  <span
+                    className="min-h-[44px] min-w-[44px] rounded-md bg-secondary/70 flex items-center justify-center text-foreground shrink-0"
+                    aria-hidden="true"
+                  >
+                    <ArrowRight className="h-4 w-4" />
+                  </span>
                 </div>
-
-                {/* Arrow indicator */}
-                <div className="text-muted-foreground text-lg shrink-0">→</div>
-              </div>
-            </Card>
-          </Link>
-        ))}
+              </article>
+            </Link>
+          );
+        })}
       </div>
 
-      {/* Empty state */}
-      {!competitions?.length && (
-        <Card className="p-10 text-center">
-          <Trophy className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-          <p className="font-semibold text-muted-foreground">
-            No competitions yet
+      {(!competitions || competitions.length === 0) && (
+        <div className="scoreboard-ticket rounded-lg text-center py-14 px-4">
+          <Trophy
+            className="h-10 w-10 mx-auto text-muted-foreground mb-3"
+            aria-hidden="true"
+          />
+          <h2 className="text-xl font-bold text-foreground">
+            No seasons recorded yet
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Completed and active competitions will appear in this archive.
           </p>
-        </Card>
+        </div>
       )}
     </div>
   );
