@@ -194,13 +194,14 @@ export default function AdminPage() {
   const [editPlayerNumber, setEditPlayerNumber] = useState("");
   const [deletingPlayerId, setDeletingPlayerId] = useState<string | null>(null);
 
-  // ── Match creation state ─────────────────────────────────────────────────
+  // ── Match creation & deletion state ──────────────────────────────────────
   const [homeTeam, setHomeTeam] = useState("");
   const [awayTeam, setAwayTeam] = useState("");
   const [matchDate, setMatchDate] = useState("");
   const [matchType, setMatchType] = useState("league");
   const [matchRound, setMatchRound] = useState("");
   const [matchLeg, setMatchLeg] = useState("");
+  const [deletingMatchId, setDeletingMatchId] = useState<string | null>(null);
 
   // ── Match rectification state (score, status & match events) ─────────────
   const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
@@ -593,8 +594,6 @@ export default function AdminPage() {
   const deleteTeam = async (id: string) => {
     setDeletingTeamId(id);
     try {
-      // Unassign players first so historical events stay intact when team_id is nullable;
-      // if players.team_id is NOT NULL in the schema, continue directly to team deletion.
       const { error: unassignError } = await supabase
         .from("players")
         .update({ team_id: null })
@@ -718,7 +717,7 @@ export default function AdminPage() {
     }
   };
 
-  // ── Match creation & rectification ─────────────────────────────────────
+  // ── Match creation, deletion & rectification ───────────────────────────
   const createMatch = async () => {
     if (!homeTeam || !awayTeam || homeTeam === awayTeam) {
       toast.error("Select two different clubs");
@@ -742,6 +741,78 @@ export default function AdminPage() {
       setMatchRound("");
       setMatchLeg("");
       queryClient.invalidateQueries({ queryKey: ["matches", competitionId] });
+    }
+  };
+
+  const deleteMatch = async (id: string) => {
+    setDeletingMatchId(id);
+    try {
+      // Remove any child events or lineups first so foreign keys never block deletion
+      const { error: eventsError } = await supabase
+        .from("match_events")
+        .delete()
+        .eq("match_id", id);
+      if (eventsError) throw eventsError;
+
+      const { error: lineupsError } = await supabase
+        .from("match_lineups")
+        .delete()
+        .eq("match_id", id);
+      if (lineupsError) throw lineupsError;
+
+      const { data, error } = await supabase
+        .from("matches")
+        .delete()
+        .eq("id", id)
+        .select("id");
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error(
+          "Fixture could not be deleted — verify you are signed in and Supabase delete policies are active."
+        );
+      }
+
+      toast.success("Fixture deleted");
+      if (editingMatchId === id) cancelEditingMatch();
+      if (eventMatch === id) setEventMatch("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["matches", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["all-events", competitionId] }),
+        queryClient.invalidateQueries({ queryKey: ["match-events"] }),
+        queryClient.invalidateQueries({ queryKey: ["match-lineups"] }),
+      ]);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Failed to delete fixture";
+      toast.error(message);
+    } finally {
+      setDeletingMatchId(null);
+    }
+  };
+
+  const confirmDeleteMatch = (m: {
+    id: string;
+    status: MatchStatus;
+    home_team?: { name: string } | null;
+    away_team?: { name: string } | null;
+  }) => {
+    const label = `${m.home_team?.name ?? "Deleted Team"} vs ${
+      m.away_team?.name ?? "Deleted Team"
+    }`;
+    const extraWarning =
+      m.status === "finished"
+        ? " This match is already finished and removing it will recalculate league standings and stats."
+        : m.status === "live" || m.status === "paused"
+        ? " This match is currently in play."
+        : "";
+
+    if (
+      window.confirm(
+        `Delete fixture "${label}"?${extraWarning} This cannot be undone.`
+      )
+    ) {
+      deleteMatch(m.id);
     }
   };
 
@@ -832,6 +903,32 @@ export default function AdminPage() {
       default:
         return type;
     }
+  };
+
+  const formatFixtureMeta = (m: {
+    match_date: string;
+    match_type?: string | null;
+    round?: string | null;
+    leg?: number | null;
+  }) => {
+    const datePart = new Date(m.match_date).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    if (m.match_type === "cup") {
+      const roundLabel =
+        m.round === "playoff"
+          ? "Cup Playoff"
+          : m.round === "semi_final"
+          ? `Cup Semi-Final${m.leg ? ` Leg ${m.leg}` : ""}`
+          : m.round === "final"
+          ? "Cup Final"
+          : "Cup";
+      return `${roundLabel} · ${datePart}`;
+    }
+    return `League · ${datePart}`;
   };
 
   // ── Add missed event inside Match Controls & Rectification ─────────────
@@ -1538,7 +1635,7 @@ export default function AdminPage() {
               Match controls &amp; rectification
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Start or end live fixtures, or click the pencil button on any match to edit its scoreline, goalscorers, assists, or cards.
+              Start or end live fixtures, edit scorelines and events, or delete duplicate and mistaken fixtures.
             </p>
           </div>
 
@@ -1556,10 +1653,15 @@ export default function AdminPage() {
                 {isEditingThisMatch ? (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-bold text-foreground">
-                        {m.home_team?.name ?? "Deleted Team"} vs{" "}
-                        {m.away_team?.name ?? "Deleted Team"}
-                      </p>
+                      <div>
+                        <p className="text-sm font-bold text-foreground">
+                          {m.home_team?.name ?? "Deleted Team"} vs{" "}
+                          {m.away_team?.name ?? "Deleted Team"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatFixtureMeta(m)}
+                        </p>
+                      </div>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1868,6 +1970,22 @@ export default function AdminPage() {
                         <Plus className="h-4 w-4 mr-1.5" /> Add to match
                       </Button>
                     </div>
+
+                    {/* 4. Remove Duplicate / Mistaken Fixture */}
+                    <div className="pt-3 border-t border-border">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => confirmDeleteMatch(m)}
+                        disabled={deletingMatchId === m.id}
+                        className="w-full min-h-[44px] font-semibold text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="h-4 w-4 mr-1.5" />
+                        {deletingMatchId === m.id
+                          ? "Deleting fixture..."
+                          : "Delete this fixture"}
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2">
@@ -1877,7 +1995,12 @@ export default function AdminPage() {
                         {m.home_score ?? 0} – {m.away_score ?? 0}{" "}
                         {m.away_team?.name ?? "Deleted Team"}
                       </p>
-                      <MatchStatusBadge status={m.status} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <MatchStatusBadge status={m.status} />
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {formatFixtureMeta(m)}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex gap-1.5 shrink-0">
                       {m.status === "not_started" && (
@@ -1940,9 +2063,21 @@ export default function AdminPage() {
                         variant="outline"
                         onClick={() => startEditingMatch(m)}
                         aria-label="Edit match score and events"
+                        title="Edit score, status, scorers, assists or cards"
                         className="min-h-[44px] min-w-[44px]"
                       >
                         <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => confirmDeleteMatch(m)}
+                        disabled={deletingMatchId === m.id}
+                        aria-label="Delete fixture"
+                        title="Delete fixture"
+                        className="min-h-[44px] min-w-[44px]"
+                      >
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
